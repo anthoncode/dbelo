@@ -38,6 +38,42 @@
     RewriteCond %{HTTP_HOST} !^dbelo\.com$ [NC]
     RewriteRule ^ https://dbelo.com%{REQUEST_URI} [L,R=301]
 
+    # ── ONE SCHEME, FOR THE SAME REASON ──────────────────────────────
+    #
+    # The rule above fixes the HOST and stops there, because http is not
+    # a different host. That gap was real: http://dbelo.com/ answered
+    # 200 and served the whole site unencrypted, so Google held two URLs
+    # for every page on this site.
+    #
+    # It mattered more than it looks. Search Console reported that for
+    # https://dbelo.com/ Google had picked a DIFFERENT canonical than
+    # the one the page declares -- it chose the gooova subdomain and
+    # left the real home page unindexed. When a site offers the same
+    # content under several addresses, Google picks one, and every extra
+    # spelling is another chance for it to pick the wrong one. The http
+    # copy was one of those spellings, and it was listed among the
+    # referring pages in that very report.
+    #
+    # ── WHY TWO CONDITIONS AND NOT ONE ───────────────────────────────
+    #
+    # %{HTTPS} is set by Apache when Apache itself terminates TLS, which
+    # is the case here. Behind a proxy or load balancer that terminates
+    # it upstream, Apache sees plain http on every request and %{HTTPS}
+    # alone would redirect a request that ALREADY arrived over https --
+    # to itself, forever. An infinite redirect takes the whole site
+    # down, so the forwarded header is checked as well and the redirect
+    # only fires when both say the connection is not secure.
+    #
+    # The .well-known exception is here for a sharper reason than above:
+    # AutoSSL validates over PLAIN http, and it does so precisely when
+    # the certificate is missing or expired. Forcing https on that path
+    # would mean a certificate can only be renewed while a working
+    # certificate exists -- which fails exactly when it is needed.
+    RewriteCond %{REQUEST_URI} !^/\.well-known/
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+    RewriteRule ^ https://dbelo.com%{REQUEST_URI} [L,R=301]
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
