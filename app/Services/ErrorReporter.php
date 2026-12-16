@@ -212,6 +212,39 @@ class ErrorReporter
     {
         $message = str_replace(base_path(), '', $message);
 
+        /*
+         * ── THE STATEMENT IS NOT THE FAULT ───────────────────────────────
+         *
+         * Laravel appends the whole query to a QueryException message:
+         *
+         *   SQLSTATE[HY000] [1203] User ... has more than
+         *   'max_user_connections' active connections
+         *   (Connection: mysql, SQL: select * from `sounds` where `slug` = ?)
+         *
+         * A server that has run out of connections refuses whichever
+         * statement happened to be in flight. The statement therefore says
+         * nothing about WHAT WENT WRONG and everything about who was
+         * unlucky — but it lands in the fingerprint all the same, and files
+         * one group per query instead of one per problem.
+         *
+         * Stripping numbers was not enough to catch this: the table names,
+         * the column names and the string literals all survive, and they
+         * are what differs.
+         *
+         * ── IT COST MORE THAN NOISE ──────────────────────────────────────
+         *
+         * 14,500 new groups in a single day, and the damage went further
+         * than an unreadable screen. The storm guard holds occurrences back
+         * PER FINGERPRINT; giving every event a unique one disabled it
+         * completely. Each error became its own INSERT — against the very
+         * database that had just run out of connections. The tracker was
+         * feeding the outage it was reporting.
+         *
+         * Cut here, before the rules below run, so the numbers inside a
+         * statement we are about to discard are never normalised at all.
+         */
+        $message = preg_replace('/\s*\(Connection: .*$/s', '', $message);
+
         return trim(preg_replace(
             [
                 '/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i', // uuid

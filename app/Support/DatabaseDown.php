@@ -116,4 +116,53 @@ final class DatabaseDown
 
         return trim($message.'  —  '.$where, ' —');
     }
+
+    /**
+     * The driver's own error number — which is NOT what getCode() returns.
+     *
+     * PDOException::getCode() holds the SQLSTATE: a five-character string
+     * like '08006', or, for every single one of the MySQL codes listed in
+     * CODES above, the catch-all 'HY000'. The number that actually names the
+     * fault — 1203, 2002, 2006 — lives in errorInfo[1]. That is why CODES is
+     * compared against this method and not against getCode().
+     *
+     * ── THIS METHOD DID NOT EXIST, AND THAT IS THE WHOLE BUG ─────────────
+     *
+     * matches() has called it since the class was written. Because 'HY000'
+     * does not begin with '08', every real outage fell straight through the
+     * SQLSTATE check above and died here with "Call to undefined method" —
+     * 36,227 times over three weeks. The handler whose entire job was to
+     * keep a database outage graceful was itself the fatal error, and the
+     * friendly page it guards never rendered once.
+     *
+     * Worth stating plainly: 1203 was already in CODES. The case was
+     * anticipated correctly and the code simply could not reach the list.
+     *
+     * ── WHY THE MESSAGE IS PARSED AS WELL ────────────────────────────────
+     *
+     * errorInfo does not always survive. Laravel's QueryException re-wraps
+     * the PDOException and the property can arrive null, while the driver
+     * always prints the code in the text: "SQLSTATE[HY000] [1203] User ...".
+     * Reading both means a missing property degrades to a slower answer
+     * rather than to no answer.
+     *
+     * null is a real result, not a failure: it means "no driver code here",
+     * and matches() reads that as "not an outage" — which sends the
+     * exception down the normal path with its stack trace intact, exactly
+     * as the class docblock promises for anything that is a genuine bug.
+     */
+    private static function driverCode(PDOException $e): ?int
+    {
+        $info = $e->errorInfo ?? null;
+
+        if (is_array($info) && isset($info[1]) && is_numeric($info[1])) {
+            return (int) $info[1];
+        }
+
+        if (preg_match('/SQLSTATE\[[^\]]*\]\s*\[(\d+)\]/', $e->getMessage(), $match) === 1) {
+            return (int) $match[1];
+        }
+
+        return null;
+    }
 }
