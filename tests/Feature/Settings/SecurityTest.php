@@ -54,7 +54,32 @@ class SecurityTest extends TestCase
         $response->assertRedirect(route('password.confirm'));
     }
 
-    public function test_security_settings_page_renders_without_two_factor_when_feature_is_disabled(): void
+    /**
+     * The password form is the one thing on this page that is never optional.
+     *
+     * Two-factor and passkeys are both behind Fortify feature flags and both
+     * vanish when those are off. Changing your password is not a feature —
+     * it is the floor — so emptying the feature list must leave it standing.
+     *
+     * ── WHAT THIS TEST USED TO ASSERT, AND WHY IT COULD NOT PASS ─────────
+     *
+     * It looked for the heading "Update password", which this page has not
+     * rendered for months. The starter kit put a heading partial inside the
+     * section; dbelo moved the headings to the settings shell on purpose,
+     * and ⚡security.blade.php says so where it was removed. The test was a
+     * leftover asserting a deliberate deletion, so it failed on every run
+     * whatever the feature flags said — and its old name blamed two-factor
+     * for it.
+     *
+     * The form itself was always there. 'Current password' is its first
+     * field's label, so it is the honest way to ask "did the form render?".
+     *
+     * The name changed with it. `fortify.features => []` does not disable
+     * two-factor, it disables EVERY Fortify feature — updatePasswords
+     * included — and a test whose name describes something narrower than
+     * what it does is how the next person misreads a failure.
+     */
+    public function test_security_settings_page_keeps_the_password_form_when_fortify_features_are_disabled(): void
     {
         config(['fortify.features' => []]);
 
@@ -64,7 +89,7 @@ class SecurityTest extends TestCase
             ->withSession(['auth.password_confirmed_at' => time()])
             ->get(route('security.edit'))
             ->assertOk()
-            ->assertSee('Update password')
+            ->assertSee('Current password')
             ->assertDontSee('Manage your passkeys for passwordless sign-in')
             ->assertDontSee('Add a passkey to sign in without a password')
             ->assertDontSee('Two-factor authentication');

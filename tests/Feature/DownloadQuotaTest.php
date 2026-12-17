@@ -68,11 +68,25 @@ class DownloadQuotaTest extends TestCase
         return $sound;
     }
 
-    public function test_guests_cannot_download(): void
+    /**
+     * A visitor without an account gets the file, up to the free allowance.
+     *
+     * This test used to be called `guests cannot download` and expected a
+     * redirect to the login form. That was true once; it stopped being true
+     * when guest downloads were added, and DownloadController says why at
+     * length — somebody who has never heard the catalogue has no reason to
+     * fill in a form, and a few files first is the trade every library of
+     * this kind makes.
+     *
+     * So the test was not catching a regression. It was describing a policy
+     * the site had deliberately reversed, and failing every run for it.
+     * What is worth asserting is the policy that replaced it.
+     */
+    public function test_guests_can_download_within_the_free_allowance(): void
     {
         $sound = $this->publishedSound();
 
-        $this->get(Downloads::url($sound))->assertRedirect(route('login'));
+        $this->get(Downloads::url($sound))->assertOk();
     }
 
     /**
@@ -145,9 +159,28 @@ class DownloadQuotaTest extends TestCase
             $this->actingAs($user)->get(Downloads::url($this->publishedSound()));
         }
 
+        /*
+         * A page, not a 429.
+         *
+         * abort(429) served a grey Symfony error page at the single highest
+         * intent moment on the whole site: somebody who wants a file. That
+         * was replaced on purpose with a page that says how many they used,
+         * what an account gives them, and a button — the reasoning is in
+         * DownloadController, beside the code that does it.
+         *
+         * The reason is asserted too, not just the destination. All three
+         * refusals land on this same route and only the reason tells them
+         * apart, so checking the path alone would let 'premium' pass for
+         * 'quota' and call it a green test.
+         */
+        $sound = $this->publishedSound();
+
         $this->actingAs($user)
-            ->get(Downloads::url($this->publishedSound()))
-            ->assertStatus(429);
+            ->get(Downloads::url($sound))
+            ->assertRedirect(route('downloads.limit', [
+                'reason' => 'quota',
+                'sound' => $sound->slug,
+            ]));
     }
 
     public function test_subscriber_has_no_daily_limit(): void
@@ -174,9 +207,14 @@ class DownloadQuotaTest extends TestCase
         $user = User::factory()->create();
         $sound = $this->publishedSound(['is_premium' => true]);
 
+        // Same page as the quota refusal, different reason — premium is the
+        // product, and being told why is the point of sending them there.
         $this->actingAs($user)
             ->get(Downloads::url($sound))
-            ->assertStatus(403);
+            ->assertRedirect(route('downloads.limit', [
+                'reason' => 'premium',
+                'sound' => $sound->slug,
+            ]));
     }
 
     public function test_unpublished_sounds_are_not_downloadable(): void

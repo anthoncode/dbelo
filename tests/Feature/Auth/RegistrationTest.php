@@ -33,8 +33,19 @@ class RegistrationTest extends TestCase
             'password_confirmation' => 'password',
         ]);
 
+        /*
+         * NOT config('fortify.home') — registering and signing in do not
+         * land in the same place, and assuming they did is what broke this
+         * test a moment ago.
+         *
+         * dbelo's User implements MustVerifyEmail, so a brand-new account is
+         * sent to the verification notice first and only reaches the library
+         * once the address is confirmed. That order is the thing worth
+         * asserting here: it is the difference between an account somebody
+         * can be emailed at and one that is a typo.
+         */
         $response->assertSessionHasNoErrors()
-            ->assertRedirect(route('dashboard', absolute: false));
+            ->assertRedirect(route('verification.notice'));
 
         $this->assertAuthenticated();
     }

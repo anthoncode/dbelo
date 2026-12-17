@@ -27,9 +27,19 @@ class AuthenticationTest extends TestCase
             'password' => 'password',
         ]);
 
+        /*
+         * config('fortify.home'), not a hard-coded path and not
+         * route('dashboard'): there is no dashboard route in dbelo, and
+         * where somebody lands after signing in is decided in exactly one
+         * place — config/fortify.php, which currently says '/library'.
+         *
+         * Reading that one definition is what keeps this test true the day
+         * the landing page changes, instead of failing for a reason that
+         * has nothing to do with authentication.
+         */
         $response
             ->assertSessionHasNoErrors()
-            ->assertRedirect(route('dashboard', absolute: false));
+            ->assertRedirect(config('fortify.home'));
 
         $this->assertAuthenticated();
     }
