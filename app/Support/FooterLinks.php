@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Cache;
  * it a query on every page. It also needs four or five conditionals — is
  * there a blog yet, is anything listed in the directory — and the layout is
  * a Blade file that already carries a warning about what happens when a
+ *
  * @ php block meets an inline one. The same reasoning that moved
  * Post::footerPages() out of the template applies to the rest of it.
  *

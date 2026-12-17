@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\PayPal\PayPalClient;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
@@ -182,7 +183,7 @@ class Plan extends Model
      * immutable one, and this returns that value rather than relying on the
      * variable having changed.
      */
-    public function passEndsAt(?\Carbon\CarbonInterface $from = null): \Carbon\CarbonInterface
+    public function passEndsAt(?CarbonInterface $from = null): CarbonInterface
     {
         $from = ($from ?? now())->copy();
 

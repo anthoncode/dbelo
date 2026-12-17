@@ -4,7 +4,6 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Str;
 
 /**
  * The legal pages become editable, and become impossible to lose.
@@ -118,10 +117,10 @@ return new class extends Migration
         return [
             [
                 'slug' => 'terms',
-                'title' => "Terms of Service",
-                'excerpt' => "The agreement between you and dbelo: accounts, payments, what the licences cover, and what happens if something goes wrong.",
-                'meta_title' => "Terms of use",
-                'meta_description' => "What you agree to when you use dbelo: accounts, downloads, what the licences cover, and what happens if a sound turns out not to be ours to give.",
+                'title' => 'Terms of Service',
+                'excerpt' => 'The agreement between you and dbelo: accounts, payments, what the licences cover, and what happens if something goes wrong.',
+                'meta_title' => 'Terms of use',
+                'meta_description' => 'What you agree to when you use dbelo: accounts, downloads, what the licences cover, and what happens if a sound turns out not to be ours to give.',
                 'sort_order' => 10,
                 'body' => <<<'LEGAL'
 <p>These Terms govern your use of <strong>dbelo.com</strong> and everything on it. The service is operated by <strong>{entity}</strong>. By creating an account or downloading a file, you agree to them.</p>
@@ -199,10 +198,10 @@ LEGAL,
             ],
             [
                 'slug' => 'privacy',
-                'title' => "Privacy Policy",
-                'excerpt' => "What dbelo stores about you, why, for how long, and how to have it deleted.",
-                'meta_title' => "Privacy policy",
-                'meta_description' => "What dbelo stores about you, why, for how long, and how to have it deleted. Written to be read rather than to be survived.",
+                'title' => 'Privacy Policy',
+                'excerpt' => 'What dbelo stores about you, why, for how long, and how to have it deleted.',
+                'meta_title' => 'Privacy policy',
+                'meta_description' => 'What dbelo stores about you, why, for how long, and how to have it deleted. Written to be read rather than to be survived.',
                 'sort_order' => 11,
                 'body' => <<<'LEGAL'
 <p>This policy explains how <strong>{entity}</strong> handles personal data on dbelo.com.</p>
@@ -295,10 +294,10 @@ LEGAL,
             ],
             [
                 'slug' => 'contributors',
-                'title' => "Contributor Agreement",
-                'excerpt' => "The terms for uploading your own recordings to dbelo: what you keep, what you grant, and how to take a sound back down.",
-                'meta_title' => "Contributor agreement",
-                'meta_description' => "The terms for uploading your own recordings to dbelo: what you keep, what you grant, and how to take a sound back down.",
+                'title' => 'Contributor Agreement',
+                'excerpt' => 'The terms for uploading your own recordings to dbelo: what you keep, what you grant, and how to take a sound back down.',
+                'meta_title' => 'Contributor agreement',
+                'meta_description' => 'The terms for uploading your own recordings to dbelo: what you keep, what you grant, and how to take a sound back down.',
                 'sort_order' => 12,
                 'body' => <<<'LEGAL'
 <p>This agreement applies when you upload audio to dbelo. It exists to make one thing unambiguous: <strong>you keep the copyright of what you record.</strong> What you give us is permission to distribute it.</p>

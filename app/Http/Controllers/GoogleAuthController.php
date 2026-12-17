@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Laravel\Socialite\Facades\Socialite;
+use Laravel\Socialite\SocialiteServiceProvider;
 use Throwable;
 
 /**
@@ -193,6 +194,6 @@ class GoogleAuthController extends Controller
 
     private function installed(): bool
     {
-        return class_exists(\Laravel\Socialite\SocialiteServiceProvider::class);
+        return class_exists(SocialiteServiceProvider::class);
     }
 }

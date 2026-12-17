@@ -62,20 +62,15 @@ class AiException extends RuntimeException
     public function userMessage(): string
     {
         return match (true) {
-            $this->status === 401 || $this->status === 403
-                => 'The API key was rejected. Check it was copied whole, and that it has not been revoked at the provider.',
+            $this->status === 401 || $this->status === 403 => 'The API key was rejected. Check it was copied whole, and that it has not been revoked at the provider.',
 
-            $this->status === 404
-                => 'That model name does not exist at this provider. Model names change; check the current one in their documentation.',
+            $this->status === 404 => 'That model name does not exist at this provider. Model names change; check the current one in their documentation.',
 
-            $this->status === 429
-                => 'Rate limited. This is the normal behaviour of a free tier during a burst — it will work again shortly.',
+            $this->status === 429 => 'Rate limited. This is the normal behaviour of a free tier during a burst — it will work again shortly.',
 
-            $this->retryable
-                => 'The provider could not be reached or is temporarily unavailable. Nothing is wrong with the settings.',
+            $this->retryable => 'The provider could not be reached or is temporarily unavailable. Nothing is wrong with the settings.',
 
-            $this->status === 0 && $this->provider !== '' && str_contains($this->getMessage(), 'no API key')
-                => 'No API key for this provider — neither stored here nor in .env.',
+            $this->status === 0 && $this->provider !== '' && str_contains($this->getMessage(), 'no API key') => 'No API key for this provider — neither stored here nor in .env.',
 
             default => 'The provider answered, but not with something usable.',
         };

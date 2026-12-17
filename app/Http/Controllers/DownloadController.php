@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Download;
 use App\Models\Sound;
+use App\Services\SearchLogger;
 use App\Support\Bots;
 use App\Support\Downloads;
 use Illuminate\Http\Request;
@@ -206,7 +207,7 @@ class DownloadController extends Controller
 
             // If a search led here, credit it. This is what turns the search
             // log from a list of words into a measure of whether search works.
-            app(\App\Services\SearchLogger::class)->attributeDownload();
+            app(SearchLogger::class)->attributeDownload();
         }
 
         $response = Storage::disk($file->disk)->download(

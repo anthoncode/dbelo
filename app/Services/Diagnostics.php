@@ -2,11 +2,16 @@
 
 namespace App\Services;
 
+use App\Providers\AppServiceProvider;
+use App\Support\SiteStatus;
 use App\Support\UploadLimits;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Spatie\Backup\BackupServiceProvider;
 use Throwable;
 
 /**
@@ -226,7 +231,7 @@ class Diagnostics
         $loud = $behind >= self::ASSETS_LOUD_AFTER;
         $never = $behind === PHP_INT_MAX;
 
-        $unit = fn (int $n, string $word) => $n.' '.\Illuminate\Support\Str::plural($word, $n);
+        $unit = fn (int $n, string $word) => $n.' '.Str::plural($word, $n);
 
         $age = match (true) {
             $never => 'never built',
@@ -1015,7 +1020,7 @@ class Diagnostics
      */
     private function backupAge(): array
     {
-        if (! class_exists(\Spatie\Backup\BackupServiceProvider::class)) {
+        if (! class_exists(BackupServiceProvider::class)) {
             return $this->make('backup.age', 'Backups', 'Database backup', self::WARN,
                 'The backup package is not installed.',
                 fix: 'Nothing is being copied anywhere.',
@@ -1024,7 +1029,7 @@ class Diagnostics
         }
 
         try {
-            $disk = \Illuminate\Support\Facades\Storage::disk('backups');
+            $disk = Storage::disk('backups');
 
             $newest = collect($disk->allFiles())
                 ->filter(fn ($path) => str_ends_with($path, '.zip'))
@@ -1074,15 +1079,15 @@ class Diagnostics
      */
     private function siteStatus(): array
     {
-        $status = \App\Support\SiteStatus::current();
+        $status = SiteStatus::current();
 
-        if ($status === \App\Support\SiteStatus::LIVE) {
+        if ($status === SiteStatus::LIVE) {
             return $this->make('site.status', 'Site', 'Public access', self::OK,
                 'Open to everyone.');
         }
 
         return $this->make('site.status', 'Site', 'Public access', self::WARN,
-            $status === \App\Support\SiteStatus::SOON
+            $status === SiteStatus::SOON
                 ? 'Closed — visitors get the coming-soon page.'
                 : 'Closed — visitors get the maintenance page.',
             fix: 'Deliberate before launch, and invisible afterwards: you are an admin, so you see the real site either way. Nothing else will ever tell you this is still on.',
@@ -1110,8 +1115,8 @@ class Diagnostics
      */
     private function settingsWired(): array
     {
-        $overlay = \App\Providers\AppServiceProvider::OVERLAY;
-        $declared = \App\Providers\AppServiceProvider::NOT_YET_CONSUMED;
+        $overlay = AppServiceProvider::OVERLAY;
+        $declared = AppServiceProvider::NOT_YET_CONSUMED;
 
         if ($overlay === []) {
             return $this->make('settings.wired', 'Site', 'Settings reach the site', self::OK,

@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Jobs\ProcessSoundUpload;
 use App\Models\Category;
 use App\Models\License;
+use App\Models\Sound;
 use App\Models\Tag;
 use App\Models\User;
 use App\Services\AudioProcessor;
@@ -90,7 +91,7 @@ class GenerateDemoSoundsCommand extends Command
         }
 
         if ($this->option('fresh')) {
-            $deleted = \App\Models\Sound::where('description', 'like', '%[demo]%')->get();
+            $deleted = Sound::where('description', 'like', '%[demo]%')->get();
             $deleted->each->forceDelete();
             $this->warn("Removed {$deleted->count()} previous demo sound(s).");
         }

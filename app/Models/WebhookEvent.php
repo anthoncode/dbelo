@@ -4,8 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\QueryException;
 use Illuminate\Database\Eloquent\Prunable;
+use Illuminate\Database\QueryException;
 
 /**
  * One webhook delivery from a payment gateway.

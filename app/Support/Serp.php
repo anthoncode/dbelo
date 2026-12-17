@@ -169,7 +169,23 @@ class Serp
          */
         $kept = '';
 
-        foreach (preg_split('/(?<=[.!?])\s+/u', $text) as $sentence) {
+        /*
+         * preg_split returns FALSE, not an array, and the /u modifier is why
+         * that matters here: with it the function fails on a subject that is
+         * not valid UTF-8, which a meta description pasted from a Word
+         * document or a mis-encoded import can easily be. In PHP 8 a foreach
+         * over false is a TypeError, so the page that merely wanted to
+         * shorten some text would take the request down with it.
+         *
+         * Falling back to the whole string keeps the loop meaningful rather
+         * than skipping it: one "sentence" is either short enough and kept
+         * whole, or too long and dropped — the same two outcomes this
+         * function already has, just without the sentence boundaries it
+         * could not find.
+         */
+        $sentences = preg_split('/(?<=[.!?])\s+/u', $text);
+
+        foreach ($sentences === false ? [$text] : $sentences as $sentence) {
             $candidate = $kept === '' ? $sentence : $kept.' '.$sentence;
 
             if (self::width($candidate) > $units) {
@@ -208,7 +224,7 @@ class Serp
             array_pop($words);
         }
 
-        $trimmed = rtrim(implode(' ', $words), " ,;:-–—").'…';
+        $trimmed = rtrim(implode(' ', $words), ' ,;:-–—').'…';
 
         // Unless the sentence we already had is longer than what trimming
         // achieved, in which case the ellipsis bought nothing.

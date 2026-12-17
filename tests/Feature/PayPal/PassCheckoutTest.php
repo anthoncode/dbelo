@@ -6,6 +6,7 @@ use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Models\WebhookEvent;
 use App\Services\PayPal\OrderEvents;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -293,12 +294,12 @@ class PassCheckoutTest extends TestCase
 
         $this->assertArrayNotHasKey('reference_id', $capture);
 
-        $event = \App\Models\WebhookEvent::record('EV-1', [
+        $event = WebhookEvent::record('EV-1', [
             'gateway' => 'paypal',
             'event_type' => 'PAYMENT.CAPTURE.COMPLETED',
             'mode' => 'sandbox',
             'verified' => true,
-            'status' => \App\Models\WebhookEvent::PENDING,
+            'status' => WebhookEvent::PENDING,
             'payload' => ['resource' => $capture],
         ]);
 

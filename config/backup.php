@@ -1,5 +1,8 @@
 <?php
 
+use Spatie\Backup\Tasks\Cleanup\Strategies\DefaultStrategy;
+use Spatie\DbDumper\Compressors\GzipCompressor;
+
 /*
 |--------------------------------------------------------------------------
 | Backups
@@ -72,7 +75,7 @@ return [
          * ten to one, and this is the difference between a directory of
          * dumps you keep for months and one you start deleting.
          */
-        'database_dump_compressor' => Spatie\DbDumper\Compressors\GzipCompressor::class,
+        'database_dump_compressor' => GzipCompressor::class,
 
         'destination' => [
             'compression_method' => ZipArchive::CM_DEFAULT,
@@ -114,7 +117,7 @@ return [
      * that, where the question is "what did this look like in June".
      */
     'cleanup' => [
-        'strategy' => Spatie\Backup\Tasks\Cleanup\Strategies\DefaultStrategy::class,
+        'strategy' => DefaultStrategy::class,
 
         'default_strategy' => [
             'keep_all_backups_for_days' => 7,

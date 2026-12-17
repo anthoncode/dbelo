@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use Illuminate\Support\Str;
+
 /**
  * The vocabulary of the music side of the catalogue.
  *
@@ -196,7 +198,7 @@ class Music
         $map = [];
 
         foreach ($values as $value) {
-            $map[\Illuminate\Support\Str::slug($value)] = $value;
+            $map[Str::slug($value)] = $value;
         }
 
         return $map;

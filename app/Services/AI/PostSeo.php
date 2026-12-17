@@ -278,7 +278,7 @@ class PostSeo
             $title = trim(Str::beforeLast($title, $suffix));
         }
 
-        $title = trim(rtrim($title, " -–—|·"));
+        $title = trim(rtrim($title, ' -–—|·'));
 
         // Cut on a word. A suggestion that arrives already broken reads as a
         // fault in the tool rather than as a limit of the medium.

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Http\Middleware\WatchTraffic;
 use App\Models\AbuseSignal;
 use App\Models\LoginAttempt;
 use Illuminate\Support\Facades\DB;
@@ -183,7 +184,7 @@ class SecurityWatch
      */
     public static function rules(): array
     {
-        $window = \App\Http\Middleware\WatchTraffic::WINDOW;
+        $window = WatchTraffic::WINDOW;
 
         return [
             [
@@ -209,14 +210,14 @@ class SecurityWatch
             ],
             [
                 'kind' => 'rate',
-                'trigger' => 'One address makes '.\App\Http\Middleware\WatchTraffic::RATE_THRESHOLD.' requests',
+                'trigger' => 'One address makes '.WatchTraffic::RATE_THRESHOLD.' requests',
                 'window' => "in {$window} minutes",
                 'calibrated' => false,
                 'why' => 'A guess until there is traffic to measure against. Raise it if your own browsing trips it; lower it once you know what a busy hour looks like.',
             ],
             [
                 'kind' => 'enumeration',
-                'trigger' => 'One address opens '.\App\Http\Middleware\WatchTraffic::ENUMERATION_THRESHOLD.' sound pages',
+                'trigger' => 'One address opens '.WatchTraffic::ENUMERATION_THRESHOLD.' sound pages',
                 'window' => "in {$window} minutes",
                 'calibrated' => false,
                 'why' => 'The shape of somebody copying the catalogue. Also a guess — and a search engine indexing you properly will look similar.',

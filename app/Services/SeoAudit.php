@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Collection;
 use App\Models\Post;
 use App\Models\Sound;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
@@ -423,7 +424,7 @@ class SeoAudit
     private function resolves(string $path): bool
     {
         try {
-            $request = \Illuminate\Http\Request::create($path, 'GET');
+            $request = Request::create($path, 'GET');
             $route = Route::getRoutes()->match($request);
 
             foreach ($route->parameterNames() as $name) {

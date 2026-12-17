@@ -73,8 +73,8 @@ class Alerts
         $sent = $this->send(
             'No recent database backup',
             "The newest copy of the database is {$hours} hours old.\n\n"
-            ."Either the hourly command is not running, or it has been failing quietly. "
-            ."Nothing is lost yet — but nothing new is being protected either.",
+            .'Either the hourly command is not running, or it has been failing quietly. '
+            .'Nothing is lost yet — but nothing new is being protected either.',
             route('admin.backups'),
             'Open Backups',
         );
@@ -108,7 +108,7 @@ class Alerts
     /* ═══════════════════════════ Sending ═══════════════════════════ */
 
     /**
-     * @return bool  whether it actually went out
+     * @return bool whether it actually went out
      */
     private function send(string $subject, string $body, string $url, string $action): bool
     {

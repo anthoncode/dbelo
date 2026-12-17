@@ -19,9 +19,9 @@ use App\Services\Alerts;
 use App\Services\BackupManager;
 use App\Services\Diagnostics;
 use App\Services\SecurityWatch;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('inspire', function () {

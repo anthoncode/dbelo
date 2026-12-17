@@ -87,7 +87,7 @@ class PostPolish
 
     private function system(): string
     {
-        return <<<PROMPT
+        return <<<'PROMPT'
         You are a copy editor for dbelo, a sound effects library. You are
         given one article in Markdown. You return the SAME article, edited for
         structure and readability.
@@ -177,7 +177,7 @@ class PostPolish
     /* ═══════════════════════ Trusting nothing ═══════════════════════ */
 
     /**
-     * @throws AiException  when the answer is not an edit of what was sent
+     * @throws AiException when the answer is not an edit of what was sent
      */
     private function check($proposal, string $original): string
     {

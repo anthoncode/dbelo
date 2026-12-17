@@ -65,7 +65,7 @@ class IpBlock extends Model
      * and those do not survive a MySQL text column. It comes back broken on
      * the SECOND read, which is the hardest possible time to work out why.
      *
-     * @return array<string, string>  ip => reason
+     * @return array<string, string> ip => reason
      */
     public static function active(): array
     {

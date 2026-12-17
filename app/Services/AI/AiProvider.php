@@ -33,7 +33,7 @@ interface AiProvider
      * @param  string  $system  How to behave. Constraints live here.
      * @param  string  $user  The facts about this one sound.
      * @param  array  $schema  JSON Schema the answer must satisfy.
-     * @return array  The decoded answer, already matching the schema.
+     * @return array The decoded answer, already matching the schema.
      *
      * @throws AiException
      */

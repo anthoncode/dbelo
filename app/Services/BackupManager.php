@@ -8,6 +8,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Symfony\Component\Process\Process;
 use Throwable;
@@ -215,7 +216,7 @@ class BackupManager
 
         $safety = $this->run(safetyLabel: 'before-restore');
 
-        $workDir = storage_path('app/backup-temp/restore-'.\Illuminate\Support\Str::random(8));
+        $workDir = storage_path('app/backup-temp/restore-'.Str::random(8));
         @mkdir($workDir, 0755, true);
 
         try {

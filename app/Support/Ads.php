@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Support\Concerns\SettingFields;
 use Illuminate\Http\Request;
 use Illuminate\Support\HtmlString;
+use Illuminate\Support\Str;
 
 /**
  * Advertising: where it appears, and the several places it must not.
@@ -289,7 +290,7 @@ class Ads
         }
 
         foreach (self::NEVER as $pattern) {
-            if (\Illuminate\Support\Str::is($pattern, $name)) {
+            if (Str::is($pattern, $name)) {
                 return true;
             }
         }

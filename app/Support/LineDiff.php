@@ -34,7 +34,7 @@ class LineDiff
     private const MAX_LINES = 900;
 
     /**
-     * @return array<int, array{type: string, text: string}>  type: same | add | del
+     * @return array<int, array{type: string, text: string}> type: same | add | del
      */
     public static function between(string $before, string $after): array
     {

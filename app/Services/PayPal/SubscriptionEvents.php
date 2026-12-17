@@ -7,6 +7,7 @@ use App\Models\Subscription;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Models\WebhookEvent;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -494,14 +495,14 @@ class SubscriptionEvents
     }
 
     /** PayPal sends ISO 8601; a bad one must not take the handler down. */
-    protected function time(?string $value): ?\Illuminate\Support\Carbon
+    protected function time(?string $value): ?Carbon
     {
         if (blank($value)) {
             return null;
         }
 
         try {
-            return \Illuminate\Support\Carbon::parse($value);
+            return Carbon::parse($value);
         } catch (\Throwable) {
             return null;
         }

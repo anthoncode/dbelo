@@ -133,7 +133,7 @@ class FilenameMeta
      * so it only counts on a strong match, and singulars are compared
      * because a category is called "Doors" and the file is called "Door".
      *
-     * @return array{0:?int, 1:int}  category id and how sure, 0-100
+     * @return array{0:?int, 1:int} category id and how sure, 0-100
      */
     protected static function proposeCategory(?string $ucs, string $title): array
     {
@@ -159,7 +159,22 @@ class FilenameMeta
             }
         }
 
-        foreach (preg_split('/\s+/', strtolower($title)) as $word) {
+        /*
+         * Same guard as in Serp::fit(), for the same reason: preg_split
+         * returns FALSE on failure and a foreach over false is a TypeError
+         * in PHP 8. There is no /u modifier here so invalid UTF-8 is not the
+         * risk; the backtrack limit on a pathological filename is, and an
+         * uploaded filename is somebody else's input.
+         *
+         * An empty list rather than the whole title: this loop is the LAST
+         * guess at a category, after the phrase matches above have already
+         * failed. Feeding it an unsplit title would ask bestMatch() to score
+         * a whole sentence against single category names, and a bad guess
+         * filed against somebody's upload is worse than no guess.
+         */
+        $words = preg_split('/\s+/', strtolower($title));
+
+        foreach ($words === false ? [] : $words as $word) {
             if (strlen($word) < 4) {
                 continue;
             }

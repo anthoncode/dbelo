@@ -2,11 +2,13 @@
 
 namespace App\Support;
 
+use App\Models\Collection;
 use App\Models\Sound;
 use App\Support\Concerns\SettingFields;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\Cookie;
 
 /**
  * How many sounds somebody gets before we ask who they are.
@@ -147,7 +149,7 @@ class Downloads
      * streamed download response has to be attached to that response, and a
      * queued one can be lost when the stream is what gets sent.
      */
-    public static function rememberGuest(Request $request, int $soundId): \Symfony\Component\HttpFoundation\Cookie
+    public static function rememberGuest(Request $request, int $soundId): Cookie
     {
         $ids = self::guestTaken($request);
         $ids[] = $soundId;
@@ -271,7 +273,7 @@ class Downloads
      * route model binding, and most collections are somebody's private
      * folder.
      */
-    public static function packUrl(\App\Models\Collection $pack): string
+    public static function packUrl(Collection $pack): string
     {
         return URL::temporarySignedRoute(
             'packs.download',

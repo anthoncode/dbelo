@@ -3,6 +3,7 @@
 namespace App\Support\Concerns;
 
 use App\Models\Setting;
+use App\Support\Copy;
 use Illuminate\Support\HtmlString;
 
 /**
@@ -67,7 +68,7 @@ trait SettingFields
     /** Escaped, with *asterisks* turned into the highlight. See Copy. */
     public static function rich(string $field): HtmlString
     {
-        return \App\Support\Copy::rich(self::text($field));
+        return Copy::rich(self::text($field));
     }
 
     /**

@@ -24,7 +24,7 @@ class UserSessions
 {
     /**
      * @param  string|null  $except  session id to keep, usually the current one
-     * @return int  how many were ended
+     * @return int how many were ended
      */
     public static function revokeFor(int $userId, ?string $except = null): int
     {

@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Support\Concerns\SettingFields;
+use Illuminate\Support\Carbon;
 
 /**
  * What the landing page says, and what it shows.
@@ -448,7 +449,7 @@ class Homepage
         $until = trim(self::text('bar_until'));
 
         if ($until !== '') {
-            $end = rescue(fn () => \Illuminate\Support\Carbon::parse($until)->endOfDay(), null, false);
+            $end = rescue(fn () => Carbon::parse($until)->endOfDay(), null, false);
 
             if ($end && $end->isPast()) {
                 return 'The end date passed on '.$end->format('j F Y').'.';
@@ -510,7 +511,7 @@ class Homepage
         $ends = '';
 
         if ($until !== '') {
-            $end = rescue(fn () => \Illuminate\Support\Carbon::parse($until), null, false);
+            $end = rescue(fn () => Carbon::parse($until), null, false);
             $ends = $end ? ', until '.$end->format('j F Y') : '';
         }
 

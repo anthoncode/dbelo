@@ -4,14 +4,17 @@ namespace App\Providers;
 
 use App\Listeners\RecordAuthEvents;
 use App\Listeners\RecordScheduledTaskFailure;
+use App\Models\Claim;
 use App\Models\Setting;
+use App\Services\Alerts;
 use App\Services\AudioProcessor;
+use App\Support\Email;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Console\Events\ScheduledTaskFailed;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
@@ -131,7 +134,7 @@ class AppServiceProvider extends ServiceProvider
         // sender name, and that is one of the values applySettings lays over
         // config. Reversed, the first email of every boot would go out
         // signed with the name from .env.
-        \App\Support\Email::apply();
+        Email::apply();
 
         $this->configureAlerts();
         $this->configureDefaults();
@@ -153,8 +156,8 @@ class AppServiceProvider extends ServiceProvider
      */
     protected function configureAlerts(): void
     {
-        \App\Models\Claim::created(function ($claim) {
-            app(\App\Services\Alerts::class)->claimReceived($claim);
+        Claim::created(function ($claim) {
+            app(Alerts::class)->claimReceived($claim);
         });
     }
 

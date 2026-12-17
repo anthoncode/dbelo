@@ -2,6 +2,40 @@ includes:
     - vendor/larastan/larastan/extension.neon
     - vendor/nesbot/carbon/extension.neon
 
+    # ── THE BASELINE IS A DEBT LEDGER, NOT A MUTE BUTTON ─────────────────
+    #
+    # phpstan has been configured at level 7 and wired into CI since the
+    # first commit, and it had never once run: the CI job died two steps
+    # earlier on `pint`, so `composer ci:check` was red for months for a
+    # reason nobody had read. The first run found 551 errors.
+    #
+    # They were triaged rather than buried. Of the 551:
+    #
+    #   ~363  missingType.*       annotations that are absent, no runtime risk
+    #   ~168  Larastan losing the concrete model type, or not reading the
+    #         `casts()` METHOD form that Laravel 11 introduced — verified
+    #         against the models: the casts and the methods are all there
+    #      2  real, and fixed before this file was written (preg_split can
+    #         return false, and `foreach (false)` is a TypeError in PHP 8)
+    #
+    # So this file records 549 known-and-examined errors and lets the build
+    # pass. What it buys is the part that matters: FROM NOW ON A NEW ERROR
+    # FAILS CI. That is not theoretical here — `DatabaseDown::driverCode()`
+    # was a call to a method that did not exist, phpstan catches that at
+    # level 0, and it still ran 36,227 times over three weeks because this
+    # tool never got to speak.
+    #
+    # Regenerate it when a batch is genuinely fixed, never to make a new
+    # error go away:
+    #
+    #     ./vendor/bin/phpstan analyse --generate-baseline
+    #
+    # Before investing in annotations by hand, try upgrading Larastan: a
+    # single version of it understands `casts()` as a method, and roughly
+    # seventy of the entries below would disappear without a line of this
+    # project changing.
+    - phpstan-baseline.neon
+
 parameters:
     paths:
         - app/

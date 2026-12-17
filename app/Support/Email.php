@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\Setting;
 use App\Support\Concerns\SettingFields;
 
 /**
@@ -330,7 +331,7 @@ class Email
      */
     public static function lastTest(): ?array
     {
-        $raw = \App\Models\Setting::read('mail.last_test');
+        $raw = Setting::read('mail.last_test');
 
         if (blank($raw)) {
             return null;
@@ -343,7 +344,7 @@ class Email
 
     public static function recordTest(string $state): void
     {
-        \App\Models\Setting::put('mail.last_test', json_encode([
+        Setting::put('mail.last_test', json_encode([
             'at' => now()->toIso8601String(),
             'state' => $state,
         ]), 'mail');

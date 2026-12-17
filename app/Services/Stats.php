@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Category;
 use App\Models\Sound;
 use App\Support\Clock;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -75,7 +76,7 @@ class Stats
     protected function bucket($rows, string $bucket): array
     {
         $grouped = collect($rows)->groupBy(function ($row) use ($bucket) {
-            $date = \Illuminate\Support\Carbon::parse($row->day);
+            $date = Carbon::parse($row->day);
 
             return match ($bucket) {
                 'week' => $date->startOfWeek()->toDateString(),
@@ -90,10 +91,10 @@ class Stats
 
         foreach ($grouped as $key => $group) {
             $labels[] = match ($bucket) {
-                'week' => \Illuminate\Support\Carbon::parse($key)->format('j M'),
-                'month' => \Illuminate\Support\Carbon::parse($key.'-01')->format('M Y'),
+                'week' => Carbon::parse($key)->format('j M'),
+                'month' => Carbon::parse($key.'-01')->format('M Y'),
                 'year' => $key,
-                default => \Illuminate\Support\Carbon::parse($key)->format('j M'),
+                default => Carbon::parse($key)->format('j M'),
             };
 
             $values[] = (int) $group->sum('value');
@@ -129,7 +130,7 @@ class Stats
             return ['state' => 'missing', 'last' => null, 'days' => 0];
         }
 
-        $days = (int) \Illuminate\Support\Carbon::parse($last)
+        $days = (int) Carbon::parse($last)
             ->startOfDay()
             ->diffInDays(Clock::now()->startOfDay());
 

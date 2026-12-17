@@ -4,10 +4,11 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Prunable;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
-use Illuminate\Database\Eloquent\Prunable;
 
 /**
  * A URL somebody asked for and did not get, with a count beside it.
@@ -136,7 +137,7 @@ class NotFound extends Model
                 ->map(fn ($slug) => ['path' => "sounds/{$slug}", 'kind' => 'Sound'])
         );
 
-        if (\Illuminate\Support\Facades\Schema::hasTable('posts')) {
+        if (Schema::hasTable('posts')) {
             $candidates = $candidates->merge(
                 Post::query()->select('slug', 'type')->limit(2000)->get()
                     ->map(fn ($post) => [

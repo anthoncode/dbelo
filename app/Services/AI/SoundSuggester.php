@@ -501,6 +501,6 @@ class SoundSuggester
             return rtrim(mb_substr($window, 0, $lastStop + 1));
         }
 
-        return rtrim(Str::limit($clean, self::DESCRIPTION_MAX, '', preserveWords: true), " ,;:-–—");
+        return rtrim(Str::limit($clean, self::DESCRIPTION_MAX, '', preserveWords: true), ' ,;:-–—');
     }
 }

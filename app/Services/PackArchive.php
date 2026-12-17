@@ -7,6 +7,7 @@ use App\Models\Download;
 use App\Models\Sound;
 use App\Models\User;
 use App\Support\Downloads;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -77,9 +78,9 @@ class PackArchive
      * in it, and an unpublished sound reaching the public through a pack
      * would be a side door around the review queue.
      *
-     * @return \Illuminate\Database\Eloquent\Collection<int, Sound>
+     * @return Collection<int, Sound>
      */
-    public function available(Pack $pack, ?User $user): \Illuminate\Database\Eloquent\Collection
+    public function available(Pack $pack, ?User $user): Collection
     {
         $premiumAllowed = (bool) $user?->currentPlan()?->allows_premium;
 
@@ -127,7 +128,7 @@ class PackArchive
      * rest of this application already chose — a re-download is free, so
      * they can simply ask again and the second attempt costs nothing.
      */
-    public function stream(Pack $pack, ?User $user, Request $request, \Illuminate\Database\Eloquent\Collection $sounds): void
+    public function stream(Pack $pack, ?User $user, Request $request, Collection $sounds): void
     {
         $this->record($sounds, $user, $request);
 
@@ -196,7 +197,7 @@ class PackArchive
      * A sound this person already has is skipped, the same rule the single
      * download follows: a repeat is not a second download.
      */
-    protected function record(\Illuminate\Database\Eloquent\Collection $sounds, ?User $user, Request $request): void
+    protected function record(Collection $sounds, ?User $user, Request $request): void
     {
         $agent = Str::limit((string) $request->userAgent(), 250, '');
         $ip = $request->ip();
@@ -241,7 +242,7 @@ class PackArchive
      * withheld count is stated plainly so a short archive reads as a rule
      * rather than a fault.
      */
-    protected function licenceText(Pack $pack, \Illuminate\Database\Eloquent\Collection $sounds, int $withheld): string
+    protected function licenceText(Pack $pack, Collection $sounds, int $withheld): string
     {
         $site = (string) config('app.name', 'dbelo');
         $lines = [

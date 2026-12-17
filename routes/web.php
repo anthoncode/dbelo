@@ -1,9 +1,21 @@
 <?php
 
+use App\Http\Controllers\AdminPaletteController;
+use App\Http\Controllers\CheckoutController;
+use App\Http\Controllers\ConverterController;
 use App\Http\Controllers\DownloadController;
+use App\Http\Controllers\DownloadLimitController;
+use App\Http\Controllers\FeedController;
+use App\Http\Controllers\GoogleAuthController;
 use App\Http\Controllers\ImpersonationController;
 use App\Http\Controllers\LegalController;
+use App\Http\Controllers\OneClickUnsubscribeController;
+use App\Http\Controllers\PackDownloadController;
+use App\Http\Controllers\PassCheckoutController;
+use App\Http\Controllers\PayPalWebhookController;
 use App\Http\Controllers\SitemapController;
+use App\Http\Controllers\SubscriptionController;
+use App\Support\Ads;
 use Illuminate\Support\Facades\Route;
 
 Route::livewire('/', 'pages::home')->name('home');
@@ -20,7 +32,7 @@ Route::get('sitemap.xml', SitemapController::class)->name('sitemap');
 | nothing" cannot be told apart by a crawler either.
 */
 Route::get('ads.txt', function () {
-    $contents = trim((string) \App\Support\Ads::text('ads_txt'));
+    $contents = trim((string) Ads::text('ads_txt'));
 
     abort_if($contents === '', 404);
 
@@ -47,7 +59,7 @@ Route::get('ads.txt', function () {
 | the routes that actually exist, so registering this one already stops a
 | CMS page from being given the slug "converter".
 */
-Route::get('converter', [\App\Http\Controllers\ConverterController::class, 'index'])
+Route::get('converter', [ConverterController::class, 'index'])
     ->name('converter');
 
 /*
@@ -61,7 +73,7 @@ Route::get('converter', [\App\Http\Controllers\ConverterController::class, 'inde
 | The segment has a slash in it, so the {page} catch-all at the foot of this
 | file can never swallow it.
 */
-Route::get('convert/{pair}', [\App\Http\Controllers\ConverterController::class, 'pair'])
+Route::get('convert/{pair}', [ConverterController::class, 'pair'])
     ->where('pair', '[a-z0-9]+-to-[a-z0-9]+')
     ->name('converter.pair');
 
@@ -114,7 +126,7 @@ Route::get('sounds/{sound}/download', DownloadController::class)
 | sound is the most interested visitor the site will see all day, and the
 | old answer was a grey error page with one sentence on it.
 */
-Route::get('downloads/limit', \App\Http\Controllers\DownloadLimitController::class)
+Route::get('downloads/limit', DownloadLimitController::class)
     ->name('downloads.limit');
 
 Route::livewire('sounds/{sound}/edit', 'pages::sounds.edit')
@@ -182,7 +194,7 @@ Route::livewire('packs', 'pages::packs')->name('packs.index');
 | archives in a minute, which is the failure this endpoint can actually
 | cause on shared hosting.
 */
-Route::get('packs/{pack}/download', \App\Http\Controllers\PackDownloadController::class)
+Route::get('packs/{pack}/download', PackDownloadController::class)
     ->middleware(['verified.setting', 'throttle:downloads'])
     ->name('packs.download');
 
@@ -211,7 +223,7 @@ Route::livewire('packs/{pack}', 'pages::packs.show')->name('packs.show');
 | settings screen is a URL that silently stops matching what PayPal has.
 | App\Services\PayPal and the admin screen both build it from app.url.
 */
-Route::post('webhooks/paypal', \App\Http\Controllers\PayPalWebhookController::class)
+Route::post('webhooks/paypal', PayPalWebhookController::class)
     ->name('webhooks.paypal');
 
 /*
@@ -231,15 +243,15 @@ Route::post('webhooks/paypal', \App\Http\Controllers\PayPalWebhookController::cl
 | paid must not be bounced to a verification notice — the money has moved
 | and the page they need is the one that says so.
 */
-Route::post('checkout/{plan}', [\App\Http\Controllers\CheckoutController::class, 'start'])
+Route::post('checkout/{plan}', [CheckoutController::class, 'start'])
     ->middleware(['auth', 'verified.setting'])
     ->name('checkout.start');
 
-Route::get('checkout/return', [\App\Http\Controllers\CheckoutController::class, 'return'])
+Route::get('checkout/return', [CheckoutController::class, 'return'])
     ->middleware('auth')
     ->name('checkout.return');
 
-Route::get('checkout/cancel', [\App\Http\Controllers\CheckoutController::class, 'cancel'])
+Route::get('checkout/cancel', [CheckoutController::class, 'cancel'])
     ->middleware('auth')
     ->name('checkout.cancel');
 
@@ -258,15 +270,15 @@ Route::get('checkout/cancel', [\App\Http\Controllers\CheckoutController::class, 
 | verification notice — the money has moved and the page they need is the one
 | that says so.
 */
-Route::post('pass/{plan}', [\App\Http\Controllers\PassCheckoutController::class, 'start'])
+Route::post('pass/{plan}', [PassCheckoutController::class, 'start'])
     ->middleware(['auth', 'verified.setting'])
     ->name('pass.start');
 
-Route::get('pass/return', [\App\Http\Controllers\PassCheckoutController::class, 'return'])
+Route::get('pass/return', [PassCheckoutController::class, 'return'])
     ->middleware('auth')
     ->name('pass.return');
 
-Route::get('pass/cancel', [\App\Http\Controllers\PassCheckoutController::class, 'cancel'])
+Route::get('pass/cancel', [PassCheckoutController::class, 'cancel'])
     ->middleware('auth')
     ->name('pass.cancel');
 
@@ -278,7 +290,7 @@ Route::get('pass/cancel', [\App\Http\Controllers\PassCheckoutController::class, 
 | wants to stop paying must never be blocked by an unrelated verification
 | notice — that is the one direction in which friction looks like a trap.
 */
-Route::post('subscription/cancel', [\App\Http\Controllers\SubscriptionController::class, 'cancel'])
+Route::post('subscription/cancel', [SubscriptionController::class, 'cancel'])
     ->middleware('auth')
     ->name('subscription.cancel');
 
@@ -473,7 +485,7 @@ Route::livewire('admin/settings/suggestions', 'pages::admin.settings.suggestions
 | or when the database is the thing being investigated. This route only
 | carries what has to be queried.
 */
-Route::get('admin/palette', \App\Http\Controllers\AdminPaletteController::class)
+Route::get('admin/palette', AdminPaletteController::class)
     ->middleware(['auth', 'throttle:search'])
     ->name('admin.palette');
 
@@ -489,10 +501,10 @@ Route::get('admin/palette', \App\Http\Controllers\AdminPaletteController::class)
 | APP_URL already decides it, and a second copy would disagree in silence.
 */
 Route::middleware('guest')->group(function () {
-    Route::get('auth/google/redirect', [\App\Http\Controllers\GoogleAuthController::class, 'redirect'])
+    Route::get('auth/google/redirect', [GoogleAuthController::class, 'redirect'])
         ->name('auth.google.redirect');
 
-    Route::get('auth/google/callback', [\App\Http\Controllers\GoogleAuthController::class, 'callback'])
+    Route::get('auth/google/callback', [GoogleAuthController::class, 'callback'])
         ->name('auth.google.callback');
 });
 
@@ -618,7 +630,7 @@ Route::livewire('users', 'pages::users')
 | The blog. The static segments are registered before blog/{post} so a post
 | can never be shadowed by — or shadow — a category or tag listing.
 */
-Route::get('blog/feed', \App\Http\Controllers\FeedController::class)->name('blog.feed');
+Route::get('blog/feed', FeedController::class)->name('blog.feed');
 Route::livewire('blog', 'pages::blog')->name('blog');
 Route::livewire('blog/category/{category}', 'pages::blog')->name('blog.category');
 Route::livewire('blog/tag/{tag}', 'pages::blog')->name('blog.tag');
@@ -632,7 +644,7 @@ Route::livewire('blog/{post}', 'pages::blog.show')->name('blog.show');
 Route::livewire('unsubscribe/{token}', 'pages::unsubscribe')
     ->name('newsletter.unsubscribe');
 
-Route::post('unsubscribe/{token}', \App\Http\Controllers\OneClickUnsubscribeController::class)
+Route::post('unsubscribe/{token}', OneClickUnsubscribeController::class)
     ->name('newsletter.unsubscribe.post');
 
 /*

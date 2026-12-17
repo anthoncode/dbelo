@@ -10,7 +10,6 @@ use App\Models\Subscription;
 use App\Models\User;
 use App\Support\Downloads;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 

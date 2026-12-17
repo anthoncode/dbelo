@@ -4,10 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Models\Category;
 use App\Models\Collection;
+use App\Models\MusicAttribute;
 use App\Models\Post;
 use App\Models\Sound;
+use App\Support\ConverterPairs;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 
 /**
  * XML sitemap. Every published sound is a page that can rank on its own,
@@ -108,7 +111,7 @@ class SitemapController extends Controller
                 'priority' => '0.8',
             ]);
 
-            foreach (\App\Support\ConverterPairs::slugs() as $pair) {
+            foreach (ConverterPairs::slugs() as $pair) {
                 $urls->push([
                     'loc' => route('converter.pair', $pair),
                     'changefreq' => 'monthly',
@@ -171,7 +174,7 @@ class SitemapController extends Controller
                     'priority' => '0.9',
                 ]);
 
-                $genres = \App\Models\MusicAttribute::query()
+                $genres = MusicAttribute::query()
                     ->whereNotNull('genre')
                     ->whereHas('sound', fn ($q) => $q->published()->music())
                     ->distinct()
@@ -179,7 +182,7 @@ class SitemapController extends Controller
 
                 foreach ($genres as $genre) {
                     $urls->push([
-                        'loc' => route('music.index', ['genre' => \Illuminate\Support\Str::slug($genre)]),
+                        'loc' => route('music.index', ['genre' => Str::slug($genre)]),
                         'changefreq' => 'weekly',
                         'priority' => '0.7',
                     ]);

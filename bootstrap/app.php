@@ -1,8 +1,5 @@
 <?php
 
-use Illuminate\Foundation\Application;
-use Illuminate\Foundation\Configuration\Exceptions;
-use Illuminate\Foundation\Configuration\Middleware;
 use App\Http\Middleware\BlockIps;
 use App\Http\Middleware\CheckSiteStatus;
 use App\Http\Middleware\EnsureAccountIsActive;
@@ -13,6 +10,10 @@ use App\Http\Middleware\WatchTraffic;
 use App\Services\ErrorReporter;
 use App\Services\RedirectResolver;
 use App\Support\DatabaseDown;
+use App\Support\Homepage;
+use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Configuration\Exceptions;
+use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -134,7 +135,7 @@ return Application::configure(basePath: dirname(__DIR__))
         | who tampered with it.
         */
         $middleware->encryptCookies(except: [
-            \App\Support\Homepage::BAR_COOKIE,
+            Homepage::BAR_COOKIE,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

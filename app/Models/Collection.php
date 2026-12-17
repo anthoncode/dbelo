@@ -247,7 +247,7 @@ class Collection extends Model
      * refusal around it. Two screens, two sentences, and nothing keeping them
      * in step. The sentence is part of the rule, so it lives with the rule.
      *
-     * @return string|null  null when it moved, the refusal when it did not
+     * @return string|null null when it moved, the refusal when it did not
      */
     public function setVisibility(string $to): ?string
     {
