@@ -93,7 +93,24 @@
         {{-- Signed, and issued here. See App\Support\Downloads::url(): the
              bare route was constructable from the sitemap, so the catalogue
              could be taken without ever loading a page of it. --}}
+        {{-- nofollow, and THIS is the one that mattered.
+
+             robots.txt refuses /sounds/*/download, which stops a crawler
+             fetching it but not finding it — and the signature expires
+             after twelve hours, so every render prints a URL nobody has
+             ever seen before.
+
+             The button on a sound page prints one. This row prints one PER
+             ROW, and it is the row used by /sounds, by all 71 category
+             pages, by packs and by collections. Twenty a page, renewed
+             twice a day: this component, not the sound page, is where the
+             unbounded list of "Blocked by robots.txt" in Search Console was
+             actually coming from. The sound page was about a ninth of it.
+
+             Found by counting the links on a live page after deploying the
+             other fix, rather than by assuming one button was all of them. --}}
         <a href="{{ \App\Support\Downloads::url($sound) }}"
+           rel="nofollow"
            aria-label="Download {{ $sound->title }}"
            title="Download"
            class="grid size-9 shrink-0 place-items-center rounded-full bg-surface text-ink/55 shadow-soft-sm transition duration-300 ease-dbelo hover:-translate-y-0.5 hover:text-action hover:shadow-soft-md dark:bg-surface-dark dark:text-paper/55">
