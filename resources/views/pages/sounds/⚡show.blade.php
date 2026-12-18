@@ -86,9 +86,26 @@ new #[Layout('layouts.site')] #[Title('Sound effect')] class extends Component {
             'genre' => $sound->category?->name,
             'keywords' => $sound->tags->pluck('name')->join(', '),
             'isAccessibleForFree' => ! $sound->is_premium,
-            'creator' => [
-                '@type' => 'Person',
-                'name' => $sound->user->name,
+            /*
+             * A contributor is a Person. The house is not.
+             *
+             * This said Person unconditionally, so every sound uploaded
+             * through the site's own account was published to Google as the
+             * work of a human being called "dbelo". Structured data is a
+             * set of claims about who made a thing; a false one costs more
+             * than a missing one, because the missing one is merely absent.
+             */
+            'creator' => $sound->user->isAdmin()
+                ? ['@type' => 'Organization', 'name' => config('app.name'), 'url' => url('/')]
+                : ['@type' => 'Person', 'name' => $sound->user->name],
+
+            // Who published it, which is dbelo whoever recorded it. Separate
+            // from creator on purpose: a contributor's sound is their work,
+            // distributed here.
+            'publisher' => [
+                '@type' => 'Organization',
+                'name' => config('app.name'),
+                'url' => url('/'),
             ],
         ];
 
@@ -96,8 +113,24 @@ new #[Layout('layouts.site')] #[Title('Sound effect')] class extends Component {
             $jsonld['contentUrl'] = Storage::disk($preview->disk)->url($preview->path);
         }
 
+        /*
+         * ── THE SAME FALLBACK THE PAGE ITSELF USES ───────────────────────
+         *
+         * schema.org's `license` is "a license document that applies to
+         * this content". When a licence has no URL of its own, the document
+         * is /licenses — which is exactly what the Licence tab further down
+         * this very file already links to:
+         *
+         *     $sound->license->url ?: route('legal.licenses')
+         *
+         * This line used to fall back to route('sounds.show', $sound) — the
+         * page itself. Circular, and it told Google nothing about the terms
+         * at the one moment it was asking. One decision, written in two
+         * places, disagreeing: the same shape as every other bug this
+         * project has shipped.
+         */
         if ($sound->license) {
-            $jsonld['license'] = $sound->license->url ?: route('sounds.show', $sound);
+            $jsonld['license'] = $sound->license->url ?: route('legal.licenses');
         }
 
         /*

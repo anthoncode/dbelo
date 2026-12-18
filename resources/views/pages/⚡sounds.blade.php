@@ -51,11 +51,30 @@ new #[Layout('layouts.site')] #[Title('Sound effects')] class extends Component 
      * A filtered or searched catalogue is thin, duplicated content: it must
      * not be indexed, and it must point back at the clean /sounds URL.
      */
-    protected function shareSeo(): void
+    /**
+     * The category being browsed, or null for the whole catalogue.
+     *
+     * Computed rather than resolved twice: the <h1> and the <title> have to
+     * agree, and the only way to guarantee that is for both to read the
+     * same thing. They did not agree before — the title said "Foley sound
+     * effects" while the heading said "Find your sound" on all thirteen
+     * category pages, which told Google the page was about one thing and
+     * the reader it was about another.
+     *
+     * #[Computed] memoises it for the request, so asking twice costs one
+     * query.
+     */
+    #[Computed]
+    public function browsedCategory(): ?Category
     {
-        $category = $this->category
+        return $this->category
             ? Category::where('slug', $this->category)->first()
             : null;
+    }
+
+    protected function shareSeo(): void
+    {
+        $category = $this->browsedCategory;
 
         $isFiltered = filled($this->search) || filled($this->duration)
             || $this->freeOnly || $this->loopsOnly;
@@ -401,8 +420,17 @@ new #[Layout('layouts.site')] #[Title('Sound effects')] class extends Component 
             <x-ambient-wave :bars="140" height="h-24" />
         </div>
 
+        {{-- The heading says what the page is about, and on a category it
+             matches the <title> word for word. "Find your sound" is a fine
+             invitation on /sounds, where the page really is the whole
+             catalogue; on /sounds?category=foley it was the site talking
+             about itself instead of about foley. --}}
         <h1 class="text-[clamp(2.2rem,5vw,3.4rem)] font-bold">
-            Find your <span class="key">sound</span>
+            @if ($this->browsedCategory)
+                {{ $this->browsedCategory->name }} <span class="key">sound effects</span>
+            @else
+                Find your <span class="key">sound</span>
+            @endif
         </h1>
 
         <div class="mx-auto mt-8 flex max-w-[660px] items-center gap-3 rounded-full bg-surface py-2.5 pl-6 pr-2.5 shadow-soft-md transition duration-400 ease-dbelo focus-within:shadow-soft-lg dark:bg-surface-dark">
