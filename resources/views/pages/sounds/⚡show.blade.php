@@ -682,8 +682,34 @@ new #[Layout('layouts.site')] #[Title('Sound effect')] class extends Component {
 
                     <x-share-menu :url="route('sounds.show', $sound)" :title="$sound->title" tone="dark" />
 
-                    {{-- Signed — see App\Support\Downloads::url(). --}}
+                    {{-- Signed — see App\Support\Downloads::url().
+
+                         ── nofollow, AND WHY robots.txt WAS NOT ENOUGH ────
+
+                         robots.txt already refuses this path, and that stops
+                         a crawler FETCHING it. It does nothing to stop one
+                         DISCOVERING it: the link is in the page, so Google
+                         reads it, queues it, and files it under "Blocked by
+                         robots.txt" forever.
+
+                         That list does not stay still, because the signature
+                         expires after twelve hours. Every sound therefore
+                         prints two brand-new, never-before-seen URLs a day —
+                         about 230,000 unique dead ends a year across the
+                         catalogue, each one crawl budget spent discovering a
+                         door that is already locked.
+
+                         nofollow is the half that was missing: robots.txt
+                         says do not fetch it, this says do not write it down.
+                         Google calls it a hint rather than a rule these
+                         days, so it reduces the flow rather than ending it —
+                         but a hint against an unbounded list is worth having,
+                         and it costs one attribute.
+
+                         The button is unaffected. A person clicking it is
+                         not following a link graph. --}}
                     <a href="{{ \App\Support\Downloads::url($sound) }}"
+                       rel="nofollow"
                        class="flex items-center gap-2.5 rounded-full bg-action px-7 py-3 font-medium text-white transition duration-300 ease-dbelo hover:-translate-y-0.5 hover:brightness-110">
                         <x-icon name="arrow-down-to-line" style="solid" class="text-[0.85rem]" />
                         Download
