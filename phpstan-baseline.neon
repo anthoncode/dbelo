@@ -265,12 +265,6 @@ parameters:
 			path: app/Jobs/ProcessSoundUpload.php
 
 		-
-			message: '#^Parameter \#2 \$contents of method Illuminate\\Filesystem\\FilesystemAdapter\:\:put\(\) expects Illuminate\\Http\\File\|Illuminate\\Http\\UploadedFile\|Psr\\Http\\Message\\StreamInterface\|resource\|string, string\|false given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Jobs/ProcessSoundUpload.php
-
-		-
 			message: '#^Property App\\Jobs\\SendCampaignEmail\:\:\$backoff type has no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1

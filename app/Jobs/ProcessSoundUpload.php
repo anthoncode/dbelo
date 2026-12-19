@@ -6,11 +6,13 @@ use App\Models\Sound;
 use App\Models\SoundFile;
 use App\Services\AudioProcessor;
 use App\Support\AutoTags;
+use App\Support\ObjectStorage;
 use App\Support\Suggestions;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -58,65 +60,11 @@ class ProcessSoundUpload implements ShouldQueue
 
         $this->sound->update(['status' => 'processing']);
 
-        $sourcePath = Storage::disk($original->disk)->path($original->path);
-
-        $previewDisk = config('dbelo.storage.preview');
-        $downloadDisk = config('dbelo.storage.download');
-
-        // 1. Technical metadata
-        $meta = $audio->probe($sourcePath);
-
-        // A file that decodes to nothing is not worth three transcodes and a
-        // moderator's time. Fail it here with a reason the uploader can act on.
-        if ($meta['duration_ms'] < 100) {
-            throw new \RuntimeException('The file is shorter than 0.1 seconds, or the audio could not be read.');
-        }
-
-        // 2. Public preview: 128 kbps MP3, streamed freely to everyone.
-        $previewPath = "sounds/previews/{$this->sound->uuid}.mp3";
-        $audio->makePreview($sourcePath, $this->workPath($previewDisk, $previewPath));
-
-        $this->flushUploads();
-
-        SoundFile::updateOrCreate(
-            [
-                'sound_id' => $this->sound->id,
-                'purpose' => 'preview',
-                'format' => 'mp3',
-            ],
-            [
-                'disk' => $previewDisk,
-                'path' => $previewPath,
-                'bitrate' => 128,
-                'sample_rate' => 44100,
-                'size_bytes' => Storage::disk($previewDisk)->size($previewPath),
-            ]
+        ['meta' => $meta, 'waveform' => $waveform] = $this->convert(
+            $audio,
+            (string) $original->disk,
+            (string) $original->path,
         );
-
-        // 3. Downloadable MP3: 320 kbps, kept private and served only
-        //    through the controller that checks the daily quota.
-        $downloadPath = "downloads/{$this->sound->uuid}.mp3";
-        $audio->makeDownload($sourcePath, $this->workPath($downloadDisk, $downloadPath));
-
-        $this->flushUploads();
-
-        SoundFile::updateOrCreate(
-            [
-                'sound_id' => $this->sound->id,
-                'purpose' => 'download',
-                'format' => 'mp3',
-            ],
-            [
-                'disk' => $downloadDisk,
-                'path' => $downloadPath,
-                'bitrate' => 320,
-                'sample_rate' => 44100,
-                'size_bytes' => Storage::disk($downloadDisk)->size($downloadPath),
-            ]
-        );
-
-        // 4. Waveform peaks for the player.
-        $waveform = $audio->waveform($sourcePath);
 
         // Peaks under 1% across the whole file means silence: usually a bad
         // export or the wrong input selected while recording.
@@ -196,16 +144,126 @@ class ProcessSoundUpload implements ShouldQueue
     }
 
     /**
+     * Everything ffmpeg does, with the master available locally throughout.
+     *
+     * ── WHY THIS IS A METHOD AND NOT PART OF handle() ────────────────────
+     *
+     * It needs a try/finally around it, and the two values it produces are
+     * read after that block. A `finally` that has to hand variables forward
+     * is the shape where "might not be defined" lives; returning them is the
+     * same code with the question removed.
+     *
+     * ── WHY THE MASTER IS COPIED AT ALL ──────────────────────────────────
+     *
+     * This used to be Storage::disk(...)->path(), which is a method only the
+     * LOCAL driver has: on an S3 disk it throws. The day the masters moved
+     * into a bucket, re-processing a sound would have stopped working
+     * entirely — including RetryFailedSoundsCommand, which is the tool you
+     * reach for when processing is exactly what broke.
+     *
+     * localCopy() returns the real path when the disk is local and streams a
+     * scratch copy when it is not. Streams, because a WAV master is measured
+     * in hundreds of megabytes, and reading one into a variable is a fatal
+     * memory error rather than a slow one.
+     *
+     * @return array{meta: array{duration_ms:int, sample_rate:int|null, bit_depth:int|null, channels:int, format:string|null}, waveform: array<int, float>}
+     */
+    protected function convert(AudioProcessor $audio, string $sourceDisk, string $sourceKey): array
+    {
+        $sourcePath = ObjectStorage::localCopy($sourceDisk, $sourceKey);
+
+        $previewDisk = config('dbelo.storage.preview');
+        $downloadDisk = config('dbelo.storage.download');
+
+        try {
+            // 1. Technical metadata
+            $meta = $audio->probe($sourcePath);
+
+            // A file that decodes to nothing is not worth three transcodes and a
+            // moderator's time. Fail it here with a reason the uploader can act on.
+            if ($meta['duration_ms'] < 100) {
+                throw new \RuntimeException('The file is shorter than 0.1 seconds, or the audio could not be read.');
+            }
+
+            // 2. Public preview: 128 kbps MP3, streamed freely to everyone.
+            $previewPath = "sounds/previews/{$this->sound->uuid}.mp3";
+            $audio->makePreview($sourcePath, $this->workPath($previewDisk, $previewPath));
+
+            $this->flushUploads();
+
+            SoundFile::updateOrCreate(
+                [
+                    'sound_id' => $this->sound->id,
+                    'purpose' => 'preview',
+                    'format' => 'mp3',
+                ],
+                [
+                    'disk' => $previewDisk,
+                    'path' => $previewPath,
+                    'bitrate' => 128,
+                    'sample_rate' => 44100,
+                    'size_bytes' => Storage::disk($previewDisk)->size($previewPath),
+                ]
+            );
+
+            // 3. Downloadable MP3: 320 kbps, kept off any public address and
+            //    served only through the controller that checks the quota.
+            $downloadPath = "downloads/{$this->sound->uuid}.mp3";
+            $audio->makeDownload($sourcePath, $this->workPath($downloadDisk, $downloadPath));
+
+            $this->flushUploads();
+
+            SoundFile::updateOrCreate(
+                [
+                    'sound_id' => $this->sound->id,
+                    'purpose' => 'download',
+                    'format' => 'mp3',
+                ],
+                [
+                    'disk' => $downloadDisk,
+                    'path' => $downloadPath,
+                    'bitrate' => 320,
+                    'sample_rate' => 44100,
+                    'size_bytes' => Storage::disk($downloadDisk)->size($downloadPath),
+                ]
+            );
+
+            // 4. Waveform peaks for the player.
+            return [
+                'meta' => $meta,
+                'waveform' => $audio->waveform($sourcePath),
+            ];
+        } finally {
+            /*
+             * Released in a finally so a thrown conversion does not leave a
+             * few hundred megabytes in the system temp directory — three
+             * times over, since this job retries.
+             *
+             * Deletes nothing when the master was already local: the scratch
+             * file is matched against a register, not against its path.
+             */
+            ObjectStorage::releaseLocalCopy($sourcePath);
+            $this->discardPendingUploads();
+        }
+    }
+
+    /**
      * ffmpeg writes to the filesystem, not to a stream, so a remote disk
      * needs a local scratch file that is uploaded afterwards.
+     *
+     * The random suffix is not decoration. Both transcodes are named after
+     * the same uuid — sounds/previews/{uuid}.mp3 and downloads/{uuid}.mp3 —
+     * so basename() alone gives the two files the SAME scratch path. That
+     * works today only because the first is flushed and unlinked before the
+     * second is written, which is an ordering nobody should have to preserve.
      */
     protected function workPath(string $disk, string $path): string
     {
-        if (config("filesystems.disks.{$disk}.driver") === 'local') {
+        if (! ObjectStorage::isRemote($disk)) {
             return Storage::disk($disk)->path($path);
         }
 
-        $temp = sys_get_temp_dir().'/'.basename($path);
+        $temp = rtrim(sys_get_temp_dir(), '/').'/dbelo-'.Str::random(12).'-'.basename($path);
 
         $this->pendingUploads[] = [$disk, $path, $temp];
 
@@ -218,8 +276,31 @@ class ProcessSoundUpload implements ShouldQueue
     protected function flushUploads(): void
     {
         foreach ($this->pendingUploads as [$disk, $path, $temp]) {
-            Storage::disk($disk)->put($path, file_get_contents($temp));
+            /*
+             * Streamed rather than file_get_contents().
+             *
+             * A 320 kbps MP3 of a three-second effect is nothing; a 320 kbps
+             * MP3 of a twenty-minute ambience is tens of megabytes, and the
+             * memory limit on shared hosting is not generous. There is no
+             * reason to hold a file in memory to hand it to a socket.
+             */
+            if (! ObjectStorage::putFile($disk, $path, $temp)) {
+                throw new \RuntimeException("Could not upload {$path} to disk “{$disk}”.");
+            }
+
             @unlink($temp);
+        }
+
+        $this->pendingUploads = [];
+    }
+
+    /** Scratch files left behind by a conversion that threw. */
+    protected function discardPendingUploads(): void
+    {
+        foreach ($this->pendingUploads as [, , $temp]) {
+            if (is_file($temp)) {
+                @unlink($temp);
+            }
         }
 
         $this->pendingUploads = [];

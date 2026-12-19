@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\SoundFile;
+use App\Support\ObjectStorage;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -32,9 +33,48 @@ class StorageHealth
     public const DISKS = [
         'sounds_private' => ['label' => 'Audio (local)', 'note' => 'Masters and paid downloads, outside public/'],
         'public' => ['label' => 'Public (local)', 'note' => 'Previews and images served directly'],
-        'r2' => ['label' => 'Cloudflare R2', 'note' => 'S3 protocol · egress not charged'],
+        'r2' => ['label' => 'Cloudflare R2 · private', 'note' => 'Masters and downloads · no public address, served by a link that expires'],
+        'r2_public' => ['label' => 'Cloudflare R2 · public', 'note' => 'Previews and images · served from your own domain, cached by the CDN'],
         'b2' => ['label' => 'Backblaze B2', 'note' => 'S3 protocol · cheapest per stored GB'],
         's3' => ['label' => 'Amazon S3 / other', 'note' => 'Generic S3 endpoint'],
+    ];
+
+    /**
+     * Where each KIND of new file is sent, which is a different question from
+     * which disks exist.
+     *
+     * A disk can be configured, reachable and completely unused. The move to
+     * object storage is finished when these five point at a bucket AND the
+     * existing catalogue has been migrated — two separate facts, shown as two
+     * separate things, because believing the first implies the second is how
+     * somebody deletes a local directory that is still being served from.
+     */
+    public const PURPOSES = [
+        'master' => [
+            'label' => 'Masters',
+            'note' => 'The uploaded original. The only file here that cannot be rebuilt from another.',
+            'public' => false,
+        ],
+        'download' => [
+            'label' => 'Downloads',
+            'note' => '320 kbps MP3, handed over only after the plan and the quota have been checked.',
+            'public' => false,
+        ],
+        'preview' => [
+            'label' => 'Previews',
+            'note' => '128 kbps MP3 the player streams on every listing page. Wants a CDN in front of it.',
+            'public' => true,
+        ],
+        'media' => [
+            'label' => 'Editor images',
+            'note' => 'Covers and anything inserted into a post. Meant to be hotlinked.',
+            'public' => true,
+        ],
+        'avatars' => [
+            'label' => 'Profile pictures',
+            'note' => null,
+            'public' => true,
+        ],
     ];
 
     /** How long a passing check is trusted before it is run again. */
@@ -69,6 +109,12 @@ class StorageHealth
                 'endpoint' => $this->endpointFor($config),
                 'bucket' => $config['bucket'] ?? null,
                 'check' => $this->cachedCheck($name),
+                // How a file on this disk reaches a browser. Not cosmetic:
+                // a disk holding masters that reports "direct URL" is a
+                // catalogue with no gate, and that has to be visible.
+                'public' => ObjectStorage::isPubliclyAddressable($name),
+                'url' => $config['url'] ?? null,
+                'developmentUrl' => ObjectStorage::isDevelopmentUrl($name),
             ];
         }
 
@@ -263,6 +309,130 @@ class StorageHealth
                 'bytes' => array_sum(array_column($rows, 'bytes')),
             ],
         ];
+    }
+
+    /**
+     * Where each kind of NEW file is sent, and how it would be served.
+     *
+     * Read from config/dbelo.php, which reads the environment. The variable
+     * name is printed next to each row on purpose: this screen cannot change
+     * any of it, and a screen that shows a setting without saying where it
+     * lives sends people looking for a button that does not exist.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function purposes(): array
+    {
+        $rows = [];
+
+        foreach (self::PURPOSES as $key => $meta) {
+            $disk = (string) config("dbelo.storage.{$key}", '');
+
+            $rows[] = [
+                'key' => $key,
+                'label' => $meta['label'],
+                'note' => $meta['note'],
+                'shouldBePublic' => $meta['public'],
+                'disk' => $disk,
+                'env' => 'DBELO_DISK_'.strtoupper($key),
+                'exists' => $disk !== '' && (bool) config("filesystems.disks.{$disk}"),
+                'remote' => $disk !== '' && ObjectStorage::isRemote($disk),
+                'public' => $disk !== '' && ObjectStorage::isPubliclyAddressable($disk),
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * How much of the catalogue has actually left this machine.
+     *
+     * The honest progress bar for the migration, and the only one worth
+     * trusting: it is counted from the `disk` column of each file, which is
+     * the same column every request reads when it serves one.
+     *
+     * Takes the rows rather than fetching them, so a screen showing both does
+     * not run the same GROUP BY twice.
+     *
+     * @param  array<int, array<string, mixed>>  $rows  from usage()['rows']
+     * @return array{local: int, remote: int, total: int, percent: int}
+     */
+    public function distribution(array $rows): array
+    {
+        $local = 0;
+        $remote = 0;
+
+        foreach ($rows as $row) {
+            $bytes = (int) $row['bytes'];
+
+            if (ObjectStorage::isRemote((string) $row['disk'])) {
+                $remote += $bytes;
+            } else {
+                $local += $bytes;
+            }
+        }
+
+        $total = $local + $remote;
+
+        return [
+            'local' => $local,
+            'remote' => $remote,
+            'total' => $total,
+            'percent' => $total > 0 ? (int) round($remote / $total * 100) : 0,
+        ];
+    }
+
+    /**
+     * The things that are wrong right now, worst first.
+     *
+     * Only states that are genuinely wrong — not "you have not set this up
+     * yet". A diagnostics screen that cries about an unconfigured optional
+     * provider teaches people to ignore it, and then it is useless on the day
+     * it has something real to say.
+     *
+     * @return array<int, array{level: string, message: string}>
+     */
+    public function warnings(): array
+    {
+        $warnings = [];
+
+        /*
+         * The one that matters most: a private kind of file pointed at a
+         * disk that has a public address.
+         *
+         * Nothing throws in this state and nothing looks broken. The quota,
+         * the plan check and the licence row all still run — and all become
+         * decoration, because the file also sits at a URL that does not pass
+         * through any of them.
+         */
+        foreach (self::PURPOSES as $key => $meta) {
+            if ($meta['public']) {
+                continue;
+            }
+
+            $disk = (string) config("dbelo.storage.{$key}", '');
+
+            if ($disk !== '' && ObjectStorage::isPubliclyAddressable($disk)) {
+                $warnings[] = [
+                    'level' => 'danger',
+                    'message' => "New “{$meta['label']}” files go to the disk “{$disk}”, which has a public address. "
+                        .'Anything stored there can be fetched directly, without the plan or the quota being checked.',
+                ];
+            }
+        }
+
+        foreach (array_keys(self::DISKS) as $disk) {
+            if (ObjectStorage::isDevelopmentUrl($disk)) {
+                $warnings[] = [
+                    'level' => 'warning',
+                    'message' => "“{$disk}” is served from an r2.dev address. Cloudflare rate-limits that endpoint "
+                        .'and the CDN does not cache it — it is for development. Point the public URL at a subdomain '
+                        .'of your own before any real traffic reaches it.',
+                ];
+            }
+        }
+
+        return $warnings;
     }
 
     /**

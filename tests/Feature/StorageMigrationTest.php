@@ -1,0 +1,317 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Plan;
+use App\Models\Sound;
+use App\Models\SoundFile;
+use App\Models\User;
+use App\Services\StorageHealth;
+use App\Support\Downloads;
+use App\Support\ObjectStorage;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+/**
+ * Moving the catalogue off this machine, and the three ways that goes wrong.
+ *
+ * Every assertion here is about a failure that produces NO error: a master
+ * deleted after a silent upload failure, a paid file sitting at a public URL,
+ * a player with no source. None of them throw, none of them appear in a log,
+ * and all three look perfectly healthy on the admin screen that is supposed
+ * to be watching for them.
+ */
+class StorageMigrationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    /**
+     * The free plan has to exist before anybody can download anything.
+     *
+     * Not test scaffolding — it is the application's actual rule, and it is
+     * written down in the deployment notes as the step that is easiest to
+     * forget: with no plan row, currentPlan() is null, canDownload() is
+     * false, and every signed-in download is refused with a redirect to the
+     * limit screen. These tests were failing on exactly that and reading like
+     * the storage layer was broken.
+     */
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Plan::create([
+            'name' => 'Free',
+            'slug' => 'free',
+            'price_cents' => 0,
+            'daily_download_limit' => 3,
+            'allows_premium' => false,
+            'is_active' => true,
+        ]);
+    }
+
+    protected function soundOnDisk(string $disk, string $purpose = 'download'): Sound
+    {
+        $sound = Sound::create([
+            'user_id' => User::factory()->create()->id,
+            'title' => 'Test Sound',
+            'slug' => 'test-sound-'.uniqid(),
+            'status' => 'published',
+            'published_at' => now(),
+            'duration_ms' => 2000,
+        ]);
+
+        $path = "downloads/{$sound->uuid}.mp3";
+
+        Storage::disk($disk)->put($path, 'audio-bytes');
+
+        SoundFile::create([
+            'sound_id' => $sound->id,
+            'purpose' => $purpose,
+            'format' => 'mp3',
+            'disk' => $disk,
+            'path' => $path,
+            'size_bytes' => 11,
+        ]);
+
+        return $sound;
+    }
+
+    /* ═════════════════ What "public" means ═════════════════ */
+
+    /**
+     * The line that would have broken the player.
+     *
+     * SoundFile::isPublic() read `disk === 'public'` — true by accident, not
+     * by definition, because the local public disk happened to be the only
+     * addressable one. On the day previews move to a bucket that test answers
+     * false, url() returns null, and every player on the site renders with no
+     * source. Nothing throws. Nothing is logged.
+     */
+    public function test_a_file_is_public_when_its_disk_has_an_address_whatever_the_disk_is_called(): void
+    {
+        config(['filesystems.disks.bucket_with_url' => [
+            'driver' => 'local',
+            'root' => storage_path('framework/testing/disks/bucket_with_url'),
+            'url' => 'https://files.example.com',
+            'throw' => false,
+        ]]);
+
+        config(['filesystems.disks.bucket_without_url' => [
+            'driver' => 'local',
+            'root' => storage_path('framework/testing/disks/bucket_without_url'),
+            'throw' => false,
+        ]]);
+
+        $this->assertTrue(ObjectStorage::isPubliclyAddressable('bucket_with_url'));
+        $this->assertFalse(ObjectStorage::isPubliclyAddressable('bucket_without_url'));
+
+        $public = new SoundFile(['disk' => 'bucket_with_url', 'path' => 'a.mp3']);
+        $private = new SoundFile(['disk' => 'bucket_without_url', 'path' => 'a.mp3']);
+
+        $this->assertTrue($public->isPublic());
+        $this->assertNotNull($public->url());
+
+        $this->assertFalse($private->isPublic());
+        $this->assertNull($private->url());
+    }
+
+    /**
+     * The worst state this project can reach, and the only one worth a red
+     * banner: the quota is still checked, the licence row is still written,
+     * and both have become decoration because the file is also sitting at an
+     * address that passes through neither.
+     */
+    public function test_the_storage_screen_shouts_when_paid_files_go_to_a_public_disk(): void
+    {
+        config(['dbelo.storage.download' => 'public']);
+
+        $messages = array_column(app(StorageHealth::class)->warnings(), 'message');
+        $levels = array_column(app(StorageHealth::class)->warnings(), 'level');
+
+        $this->assertContains('danger', $levels);
+        $this->assertNotEmpty(array_filter(
+            $messages,
+            fn (string $m) => str_contains($m, 'Downloads') && str_contains($m, 'public address'),
+        ));
+    }
+
+    /** The development endpoint Cloudflare rate-limits and does not cache. */
+    public function test_an_r2_dev_address_is_reported_as_development_only(): void
+    {
+        config(['filesystems.disks.r2_public.url' => 'https://pub-abc123.r2.dev']);
+
+        $this->assertTrue(ObjectStorage::isDevelopmentUrl('r2_public'));
+
+        $this->assertNotEmpty(array_filter(
+            app(StorageHealth::class)->warnings(),
+            fn (array $w) => str_contains($w['message'], 'r2.dev'),
+        ));
+
+        config(['filesystems.disks.r2_public.url' => 'https://files.dbelo.com']);
+
+        $this->assertFalse(ObjectStorage::isDevelopmentUrl('r2_public'));
+    }
+
+    /* ═════════════════ Handing the file over ═════════════════ */
+
+    /**
+     * A file in a bucket leaves as a redirect, and the gate still ran.
+     *
+     * Both halves matter. The redirect is what stops PHP downloading the
+     * object and re-sending it — the whole point of moving the audio off the
+     * web server. The incremented counter is what proves the redirect is the
+     * LAST thing that happens and not a way around the first ones: the
+     * licence row and the download count are written before the browser is
+     * ever told where the file is.
+     */
+    public function test_a_file_in_a_bucket_is_handed_over_as_a_redirect_after_the_gate_has_run(): void
+    {
+        // The fake replaces the disk instance, not its configuration — so
+        // the driver is still 's3' and ObjectStorage still treats it as
+        // remote, which is exactly the path under test.
+        Storage::fake('r2');
+
+        $this->assertTrue(ObjectStorage::isRemote('r2'));
+
+        $user = User::factory()->create();
+        $sound = $this->soundOnDisk('r2');
+
+        $response = $this->actingAs($user)->get(Downloads::url($sound));
+        $location = (string) $response->headers->get('Location');
+
+        $response->assertRedirect();
+
+        /*
+         * The destination has to name the stored object.
+         *
+         * Asserting only "it redirected somewhere that is not the sound page"
+         * is worthless, and this test proved it: a refusal redirects to the
+         * LIMIT screen, which is also not the sound page, so the assertion
+         * passed while the file was never served. What distinguishes delivery
+         * from refusal is that the delivery points at the file.
+         */
+        $this->assertStringContainsString(
+            $sound->files()->first()->path,
+            $location,
+            "The redirect went to {$location}, which does not name the file — that is a refusal, not a hand-over.",
+        );
+
+        $this->assertSame(1, $sound->fresh()->downloads_count);
+        $this->assertSame(1, $user->fresh()->downloadsToday());
+    }
+
+    /** A local file is still streamed, unchanged. */
+    public function test_a_local_file_is_still_streamed_in_the_response(): void
+    {
+        Storage::fake('sounds_private');
+
+        $sound = $this->soundOnDisk('sounds_private');
+
+        $this->actingAs(User::factory()->create())
+            ->get(Downloads::url($sound))
+            ->assertOk();
+    }
+
+    /* ═════════════════ The move itself ═════════════════ */
+
+    public function test_a_verified_copy_repoints_the_row_and_removes_the_original(): void
+    {
+        Storage::fake('sounds_private');
+        Storage::fake('r2');
+
+        $sound = $this->soundOnDisk('sounds_private');
+        $file = $sound->files()->first();
+
+        $exit = Artisan::call('sounds:migrate-storage', [
+            'from' => 'sounds_private',
+            'to' => 'r2',
+        ]);
+
+        $this->assertSame(0, $exit);
+        $this->assertSame('r2', $file->fresh()->disk);
+
+        Storage::disk('r2')->assertExists($file->path);
+        Storage::disk('sounds_private')->assertMissing($file->path);
+    }
+
+    /** --keep is what makes the first run safe to get wrong. */
+    public function test_keep_leaves_the_original_in_place(): void
+    {
+        Storage::fake('sounds_private');
+        Storage::fake('r2');
+
+        $sound = $this->soundOnDisk('sounds_private');
+        $file = $sound->files()->first();
+
+        Artisan::call('sounds:migrate-storage', [
+            'from' => 'sounds_private',
+            'to' => 'r2',
+            '--keep' => true,
+        ]);
+
+        $this->assertSame('r2', $file->fresh()->disk);
+        Storage::disk('r2')->assertExists($file->path);
+        Storage::disk('sounds_private')->assertExists($file->path);
+    }
+
+    /**
+     * ── THE ONE THAT MATTERS ─────────────────────────────────────────────
+     *
+     * Every disk in this project sets throw => false, which is right for
+     * normal running and means a FAILED UPLOAD IS SILENT: flysystem's
+     * exception is swallowed and writeStream() returns false. The original
+     * command did not look at that return value. It marked the row as moved
+     * and deleted the source — so one dropped connection in the middle of a
+     * catalogue destroyed masters, the only file on this site that cannot be
+     * regenerated from anything else, and reported success while doing it.
+     *
+     * The failure is produced here with a plain file sitting where the
+     * destination needs to create a directory, which makes the write fail for
+     * real rather than through a mock. What is asserted is not the error
+     * message — it is that the source file and its row are untouched.
+     */
+    public function test_a_write_that_fails_silently_does_not_delete_the_master(): void
+    {
+        Storage::fake('sounds_private');
+
+        $root = storage_path('framework/testing/disks/unwritable');
+        File::deleteDirectory($root);
+        File::ensureDirectoryExists($root);
+
+        // "downloads" has to be a directory for the copy to land. A regular
+        // file of that name makes the write fail the way a network failure
+        // would: no exception reaches the command, writeStream returns false.
+        File::put($root.'/downloads', 'not a directory');
+
+        config(['filesystems.disks.unwritable' => [
+            'driver' => 'local',
+            'root' => $root,
+            'throw' => false,
+            'report' => false,
+        ]]);
+
+        $sound = $this->soundOnDisk('sounds_private');
+        $file = $sound->files()->first();
+
+        $exit = Artisan::call('sounds:migrate-storage', [
+            'from' => 'sounds_private',
+            'to' => 'unwritable',
+        ]);
+
+        $this->assertSame(1, $exit, 'A failed copy must fail the command, not pass quietly.');
+        $this->assertSame('sounds_private', $file->fresh()->disk);
+        Storage::disk('sounds_private')->assertExists($file->path);
+    }
+
+    /** A move to the disk the files are already on is a mistake, not a no-op. */
+    public function test_moving_a_disk_onto_itself_is_refused(): void
+    {
+        $this->assertSame(1, Artisan::call('sounds:migrate-storage', [
+            'from' => 'sounds_private',
+            'to' => 'sounds_private',
+        ]));
+    }
+}

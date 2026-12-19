@@ -4,11 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Models\Download;
 use App\Models\Sound;
+use App\Models\SoundFile;
 use App\Services\SearchLogger;
 use App\Support\Bots;
 use App\Support\Downloads;
+use App\Support\ObjectStorage;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -125,10 +126,7 @@ class DownloadController extends Controller
 
             abort_unless($file, 404, 'No downloadable file for this sound.');
 
-            return Storage::disk($file->disk)->download(
-                $file->path,
-                Downloads::filename($sound->title)
-            );
+            return $this->handOver($sound, $file);
         }
 
         abort_unless($sound->isPublished(), 404);
@@ -210,10 +208,7 @@ class DownloadController extends Controller
             app(SearchLogger::class)->attributeDownload();
         }
 
-        $response = Storage::disk($file->disk)->download(
-            $file->path,
-            Downloads::filename($sound->title)
-        );
+        $response = $this->handOver($sound, $file);
 
         /*
          * The cookie is attached to THIS response rather than queued.
@@ -222,12 +217,51 @@ class DownloadController extends Controller
          * — but a download is a streamed response, and tying the one piece
          * of state this feature depends on to the frame the file leaves in
          * removes the question entirely. Laravel encrypts it like any other.
+         *
+         * It survives the move to object storage unchanged: when the file is
+         * in a bucket this response is a 302 to it, and a cookie set on a
+         * redirect is set by the browser before it follows — the header is
+         * read on OUR response, from our own origin, and the bucket never
+         * sees it.
          */
         if (! $user && ! $repeat) {
             $response->headers->setCookie(Downloads::rememberGuest($request, $sound->id));
         }
 
         return $response;
+    }
+
+    /**
+     * The file, as a response — whichever disk it is on.
+     *
+     * ── THE ONE PLACE THE MOVE TO OBJECT STORAGE SHOWS ───────────────────
+     *
+     * A file on this machine is streamed. A file in a bucket is handed over
+     * as a redirect to a link the bucket signs for five minutes, because the
+     * alternative is PHP downloading the object and re-sending it: the audio
+     * crosses the network twice and a worker is held for the length of the
+     * download. On shared hosting that is the scarcest resource there is,
+     * and paying the bandwidth anyway would undo the entire reason for
+     * moving the audio off the web server.
+     *
+     * NOTHING ABOUT WHO MAY DOWNLOAD IS DECIDED HERE. The claim, the
+     * signature, the publication state, the plan, the quota, the repeat rule
+     * and the licence row are all settled above, in that order, before this
+     * is reached. This method is the delivery, and it is deliberately the
+     * last thing that happens — a redirect issued before a check is a
+     * catalogue with no gate at all.
+     *
+     * Both call sites go through here so the two cannot drift. The author's
+     * own-file branch skips the quota, not the storage layer.
+     */
+    protected function handOver(Sound $sound, SoundFile $file): Response
+    {
+        return ObjectStorage::download(
+            $file->disk,
+            $file->path,
+            Downloads::filename($sound->title),
+            'audio/mpeg',
+        );
     }
 
     /**

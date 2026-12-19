@@ -26,6 +26,24 @@ return [
     |
     | Supported drivers: "local", "ftp", "sftp", "s3"
     |
+    | ── WHICH DISK HOLDS WHAT IS NOT DECIDED HERE ─────────────────────────────
+    |
+    | This file says what each disk IS. config/dbelo.php → storage says which
+    | one each KIND of file goes to (master, download, preview, media,
+    | avatars), and every row in sound_files remembers the disk it actually
+    | landed on. That separation is what makes a provider change a change of
+    | environment variables: new uploads can go to a bucket while the existing
+    | catalogue stays on the old disk, and both are served correctly at the
+    | same time.
+    |
+    | ── PUBLIC MEANS "HAS A URL" ──────────────────────────────────────────────
+    |
+    | App\Support\ObjectStorage::isPubliclyAddressable() answers by looking for
+    | a configured `url` on the disk, and nothing else. A disk WITHOUT one
+    | cannot be addressed by a browser and is served through a controller; a
+    | disk WITH one is hotlinkable. Adding `url` to a disk that holds masters
+    | is therefore not a cosmetic change — it is the whole access model.
+    |
     */
 
     'disks' => [
@@ -79,9 +97,18 @@ return [
         ],
 
         /*
-        | Cloudflare R2. Speaks the S3 protocol, so it uses the same driver
-        | with a custom endpoint. Chosen over S3 because R2 does not charge
-        | for egress, and serving audio is almost entirely egress.
+        | ── CLOUDFLARE R2, THE PRIVATE BUCKET ────────────────────────────────
+        |
+        | Masters and paid downloads. Speaks the S3 protocol, so it uses the
+        | same driver with a custom endpoint. Chosen over S3 because R2 does
+        | not charge for egress, and serving audio is almost entirely egress.
+        |
+        | NO `url`, AND THAT IS THE POINT. This bucket must have public access
+        | DISABLED in the Cloudflare dashboard. Nothing in it is addressable;
+        | DownloadController runs the claim, plan, quota and licence checks and
+        | only then asks the bucket to sign a link that lives five minutes.
+        | Give this disk a `url` and every master on the site becomes a public
+        | file, silently, with no error anywhere to notice.
         */
         'r2' => [
             'driver' => 's3',
@@ -89,6 +116,43 @@ return [
             'secret' => env('R2_SECRET_ACCESS_KEY'),
             'region' => 'auto',
             'bucket' => env('R2_BUCKET'),
+            'endpoint' => env('R2_ENDPOINT'),
+            'use_path_style_endpoint' => true,
+            'throw' => false,
+            'report' => false,
+        ],
+
+        /*
+        | ── CLOUDFLARE R2, THE PUBLIC BUCKET ─────────────────────────────────
+        |
+        | Previews, waveform images and editor media: everything a browser is
+        | meant to fetch directly and a CDN is meant to cache.
+        |
+        | A SECOND BUCKET RATHER THAN A FOLDER, because public access in R2 is
+        | a property of the bucket, not of an object. One bucket holding both
+        | would have to be public to serve previews, and then the masters in it
+        | are public too — a prefix is a naming convention, not a boundary.
+        | Separate buckets also mean the API token used by this application can
+        | be scoped, so a mistake in one cannot reach the other.
+        |
+        | NO `visibility` KEY. Flysystem turns that into an x-amz-acl header on
+        | every write, and R2 does not implement object ACLs — the write either
+        | fails or the header is ignored, depending on the day. Public reading
+        | is granted once, on the bucket, in the Cloudflare dashboard, not per
+        | object on every upload.
+        |
+        | R2_PUBLIC_URL MUST BE A CUSTOM DOMAIN. The pub-*.r2.dev address that
+        | R2 offers is, in Cloudflare's own words, rate-limited and for
+        | development only: it is not CDN-cached and it is throttled. Admin →
+        | Storage warns when it finds one, because the failure it produces
+        | arrives under load, long after the day it looked fine.
+        */
+        'r2_public' => [
+            'driver' => 's3',
+            'key' => env('R2_ACCESS_KEY_ID'),
+            'secret' => env('R2_SECRET_ACCESS_KEY'),
+            'region' => 'auto',
+            'bucket' => env('R2_PUBLIC_BUCKET'),
             'endpoint' => env('R2_ENDPOINT'),
             'url' => env('R2_PUBLIC_URL'),
             'use_path_style_endpoint' => true,
