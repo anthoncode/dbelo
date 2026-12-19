@@ -182,6 +182,11 @@ class AdminNav
                     // advertising off must not switch off the analytics.
                     ['label' => 'Code & tracking', 'icon' => 'code', 'route' => 'admin.settings.code'],
                     ['label' => 'Downloads', 'icon' => 'download', 'route' => 'admin.settings.downloads'],
+                    // Settings and not Tools: this screen holds credentials
+                    // and one choice about where new files go. Tools → Storage
+                    // is the other half — what is reachable, what is stored,
+                    // what is missing — and that one reports rather than sets.
+                    ['label' => 'Storage', 'icon' => 'cloud-arrow-up', 'route' => 'admin.settings.storage'],
                     // Settings and not Catalog: what is on that screen is a
                     // provider, a model and two keys — preferences about how
                     // a suggestion is produced. Accepting or rejecting what

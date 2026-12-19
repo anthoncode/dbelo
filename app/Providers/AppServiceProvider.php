@@ -8,6 +8,7 @@ use App\Models\Claim;
 use App\Models\Setting;
 use App\Services\Alerts;
 use App\Services\AudioProcessor;
+use App\Support\Buckets;
 use App\Support\Email;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -46,6 +47,24 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        /*
+         * ── STORED STORAGE CREDENTIALS, LAID OVER THE ONES FROM .env ────
+         *
+         * config/filesystems.php declares the shape and reads the file;
+         * Admin → Settings → Storage can override it. The overlay happens
+         * here rather than in the config file because config files are
+         * cached by `php artisan config:cache`, which runs in a console
+         * with no guarantee of a database — a config file that queried the
+         * settings table would make that command fail on a fresh install,
+         * and that command is the one you run to fix things.
+         *
+         * First, so that everything below and every request after it sees
+         * the same disks. Buckets::apply() swallows its own failures: a
+         * settings table that cannot be read must leave the application on
+         * its .env configuration, not take every page down with it.
+         */
+        Buckets::apply();
+
         /*
          * ── EVERY ABSOLUTE URL THIS APPLICATION WRITES NAMES APP_URL ────
          *

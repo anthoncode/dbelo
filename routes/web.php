@@ -477,6 +477,21 @@ Route::livewire('admin/settings/suggestions', 'pages::admin.settings.suggestions
     ->name('admin.settings.suggestions');
 
 /*
+| Storage — the R2 credentials and where new files go.
+|
+| Its own screen rather than a section of General, for the same reason
+| Suggestions has one: it holds a secret, and a screen holding a secret has
+| rules the others do not (nothing loaded into a Livewire property, a
+| write-only field, a source label on every value).
+|
+| The reporting half lives at admin.storage, under Tools. This one SETS, that
+| one SAYS — what is reachable, what is stored, what is missing.
+*/
+Route::livewire('admin/settings/storage', 'pages::admin.settings.storage')
+    ->middleware('auth')
+    ->name('admin.settings.storage');
+
+/*
 | Records for the ⌘K palette.
 |
 | SCREENS ARE NOT SERVED HERE. AdminNav::searchable() ships the whole screen
