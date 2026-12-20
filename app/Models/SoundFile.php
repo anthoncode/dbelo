@@ -46,9 +46,24 @@ class SoundFile extends Model
      */
     public function url(): ?string
     {
-        return $this->isPublic()
-            ? Storage::disk($this->disk)->url($this->path)
-            : null;
+        /*
+         * isUsable() as well as isPublic(), and the second check is the one
+         * that keeps the catalogue standing.
+         *
+         * This method is called once per sound on every listing page — more
+         * than twenty times on /sounds alone. If the disk is configured but
+         * cannot be built (credentials that went missing while the settings
+         * table was unreachable), Storage::disk() throws from inside the AWS
+         * SDK, and one unplayable preview takes the whole page down with it.
+         *
+         * Returning null costs that one player its source. Throwing costs
+         * every visitor the page.
+         */
+        if (! $this->isPublic() || ! ObjectStorage::isUsable($this->disk)) {
+            return null;
+        }
+
+        return Storage::disk($this->disk)->url($this->path);
     }
 
     public function sizeForHumans(): string

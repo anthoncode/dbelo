@@ -306,6 +306,113 @@ class StorageMigrationTest extends TestCase
         Storage::disk('sounds_private')->assertExists($file->path);
     }
 
+    /* ═════════════════ When the store cannot be reached ═════════════════ */
+
+    /**
+     * A disk whose credentials went missing is not usable, and saying so is
+     * the whole fix.
+     *
+     * The credentials can live in the settings table or in .env. When they
+     * live only in the table and the database stops answering, the overlay
+     * at boot leaves the disk HALF BUILT: endpoint present, bucket null.
+     * Nothing about that state looks wrong until something tries to use it.
+     */
+    public function test_a_disk_missing_its_bucket_is_not_usable(): void
+    {
+        config(['filesystems.disks.half_built' => [
+            'driver' => 's3',
+            'key' => 'a-key',
+            'secret' => 'a-secret',
+            'bucket' => null,
+            'endpoint' => 'https://example.r2.cloudflarestorage.com',
+            'throw' => false,
+        ]]);
+
+        $this->assertFalse(ObjectStorage::isUsable('half_built'));
+
+        config(['filesystems.disks.half_built.bucket' => 'a-bucket']);
+
+        $this->assertTrue(ObjectStorage::isUsable('half_built'));
+    }
+
+    /**
+     * ── THE REGRESSION ───────────────────────────────────────────────────
+     *
+     * This exact state put 357 TypeErrors into production in 21 hours and
+     * answered 500 to people who were trying to download a file:
+     *
+     *   AwsS3V3Adapter::__construct(): Argument #2 ($bucket) must be of
+     *   type string, null given
+     *
+     * Three things were wrong at once. The error came from inside the SDK,
+     * so it named a constructor argument instead of the cause. It reached
+     * the visitor as a 500. And the "fallback" ran through the SAME
+     * unbuildable disk, so plan B threw the identical exception — which is
+     * not a fallback, it is the same crash written twice.
+     *
+     * 503, because the file exists and this person may have it: we are the
+     * ones who cannot reach the store.
+     */
+    public function test_a_download_from_an_unreachable_store_answers_503_and_not_500(): void
+    {
+        config(['filesystems.disks.half_built' => [
+            'driver' => 's3',
+            'key' => 'a-key',
+            'secret' => 'a-secret',
+            'bucket' => null,
+            'endpoint' => 'https://example.r2.cloudflarestorage.com',
+            'throw' => false,
+        ]]);
+
+        $sound = Sound::create([
+            'user_id' => User::factory()->create()->id,
+            'title' => 'Unreachable Sound',
+            'slug' => 'unreachable-'.uniqid(),
+            'status' => 'published',
+            'published_at' => now(),
+            'duration_ms' => 2000,
+        ]);
+
+        SoundFile::create([
+            'sound_id' => $sound->id,
+            'purpose' => 'download',
+            'format' => 'mp3',
+            'disk' => 'half_built',
+            'path' => 'downloads/nowhere.mp3',
+            'size_bytes' => 11,
+        ]);
+
+        $this->actingAs(User::factory()->create())
+            ->get(Downloads::url($sound))
+            ->assertStatus(503);
+    }
+
+    /**
+     * One unplayable preview must not take the page down with it.
+     *
+     * url() is called once per sound on every listing page — more than
+     * twenty times on /sounds alone. If a broken disk threw there, the whole
+     * catalogue would 500 because one player could not find its source.
+     */
+    public function test_a_preview_on_an_unreachable_disk_loses_its_url_rather_than_throwing(): void
+    {
+        config(['filesystems.disks.half_built' => [
+            'driver' => 's3',
+            'key' => 'a-key',
+            'secret' => 'a-secret',
+            'bucket' => null,
+            'endpoint' => 'https://example.r2.cloudflarestorage.com',
+            'url' => 'https://files.example.com',
+            'throw' => false,
+        ]]);
+
+        $file = new SoundFile(['disk' => 'half_built', 'path' => 'sounds/previews/a.mp3']);
+
+        // Publicly addressable — it has a url — but not usable.
+        $this->assertTrue($file->isPublic());
+        $this->assertNull($file->url());
+    }
+
     /** A move to the disk the files are already on is a mistake, not a no-op. */
     public function test_moving_a_disk_onto_itself_is_refused(): void
     {

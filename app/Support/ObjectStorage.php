@@ -98,6 +98,53 @@ final class ObjectStorage
     }
 
     /**
+     * Can this disk actually be built and talked to?
+     *
+     * ── WHY THIS EXISTS, WHICH IS AN OUTAGE I CAUSED ─────────────────────
+     *
+     * The credentials for R2 can live in two places: the settings table,
+     * edited from the panel, and the .env. Buckets::apply() lays the first
+     * over the second at boot, and it swallows its own failures on purpose —
+     * a settings table that cannot be read must not take every page down.
+     *
+     * What that missed: when the credentials live ONLY in the table, a
+     * database that will not answer leaves the disk HALF BUILT — endpoint
+     * set, bucket null. And a half-built disk does not fail politely. The
+     * AWS adapter throws
+     *
+     *   AwsS3V3Adapter::__construct(): Argument #2 ($bucket) must be of
+     *   type string, null given
+     *
+     * from inside the SDK, which reaches the visitor as a 500 and reaches
+     * the log as a TypeError that names a constructor argument instead of
+     * naming the cause. It did that 357 times in 21 hours, and alongside it
+     * the SDK spent a second per request asking an EC2 metadata service that
+     * does not exist for credentials it was never going to find.
+     *
+     * So: ask before building. One check, one honest answer, no storm.
+     */
+    public static function isUsable(string $disk): bool
+    {
+        $config = config("filesystems.disks.{$disk}");
+
+        if (! is_array($config)) {
+            return false;
+        }
+
+        if (($config['driver'] ?? null) !== 's3') {
+            return true;
+        }
+
+        foreach (['key', 'secret', 'bucket', 'endpoint'] as $required) {
+            if (blank($config[$required] ?? null)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * Can a browser fetch a file on this disk directly, by URL?
      *
      * The presence of a configured `url` IS the definition — a disk without
@@ -145,6 +192,29 @@ final class ObjectStorage
         string $filename,
         ?string $contentType = null,
     ): Response {
+        /*
+         * ── REFUSE BEFORE TRYING, AND SAY WHY ────────────────────────────
+         *
+         * Without this the next two lines each throw from inside the AWS
+         * SDK, and the one after them throws the SAME exception again —
+         * because the fallback goes through the same unbuildable disk. A
+         * plan B that shares plan A's failure is not a fallback; it is the
+         * same crash written twice.
+         *
+         * 503 and not 500: the file exists and the person may have it, we
+         * are the ones who cannot reach the store. And it is deliberate, so
+         * the log gets one sentence naming the cause instead of a storm of
+         * TypeErrors about a constructor argument.
+         */
+        if (! self::isUsable($disk)) {
+            report(new RuntimeException(
+                "Storage disk “{$disk}” has no usable credentials, so {$path} cannot be served. ".
+                'Check Admin → Settings → Storage, and the R2_* lines in .env.'
+            ));
+
+            abort(503, 'The file store cannot be reached right now. Please try again in a minute.');
+        }
+
         if (self::isRemote($disk)) {
             $url = self::signedUrl($disk, $path, $filename, $contentType);
 
@@ -225,6 +295,16 @@ final class ObjectStorage
     {
         if (! self::isRemote($disk)) {
             return Storage::disk($disk)->path($path);
+        }
+
+        // Same reason as in download(): a half-built disk fails from inside
+        // the SDK with a message about a constructor argument. A conversion
+        // that cannot reach the master should say exactly that, because the
+        // sentence ends up in processing_error, under the uploader's eyes.
+        if (! self::isUsable($disk)) {
+            throw new RuntimeException(
+                "Storage disk “{$disk}” has no usable credentials, so the master {$path} cannot be read."
+            );
         }
 
         $extension = pathinfo($path, PATHINFO_EXTENSION);
