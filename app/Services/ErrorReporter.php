@@ -243,19 +243,54 @@ class ErrorReporter
          * Cut here, before the rules below run, so the numbers inside a
          * statement we are about to discard are never normalised at all.
          */
-        $message = preg_replace('/\s*\(Connection: .*$/s', '', $message);
+        $message = preg_replace('/\s*\(Connection: .*$/s', '', $message) ?? $message;
+
+        /*
+         * ── NEITHER IS THE RESPONSE BODY ─────────────────────────────────
+         *
+         * The same disease as the SQL above, caught a month later wearing a
+         * different coat. PayPalClient appends the provider's raw answer:
+         *
+         *   PayPal GET /v{n}/billing/subscriptions/I-TJHUMCCN{n}U{n}F/transactions
+         *   failed [{n}] RESOURCE_NOT_FOUND: The specified resource does not
+         *   exist. → (body) [INVALID_RESOURCE_ID ... "debug_id":"a3f91c2e4b7d8"]
+         *
+         * Every PayPal response carries a debug_id that is unique PER
+         * REQUEST. It is genuinely useful when you are reading one error —
+         * it is what their support asks for — but it must never reach the
+         * fingerprint, because it guarantees that the same fault filed twice
+         * becomes two groups.
+         *
+         * That is what made "Resolved" meaningless on this screen: a
+         * recurrence could not reopen its group, because it never landed in
+         * the same group. It filed a new one. The "came back" counter read
+         * zero while the same error came back weekly.
+         *
+         * The body is still STORED on the group — only the fingerprint is
+         * computed without it.
+         */
+        $message = preg_replace('/\s*→ \(body\).*$/s', '', $message) ?? $message;
 
         return trim(preg_replace(
             [
+                /*
+                 * Provider resource identifiers: PayPal's I-… subscriptions,
+                 * P-… plans, WH-… webhooks, and anything else shaped that
+                 * way. They survive every rule below — not a uuid, not
+                 * hexadecimal, not a bare number — so one group was being
+                 * filed per subscription. Three subscriptions, three groups,
+                 * for one bug.
+                 */
+                '/\b[A-Z]{1,3}-[0-9A-Z]{8,}\b/',                                   // provider ids
                 '/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i', // uuid
                 '/\b[0-9a-f]{16,}\b/i',                                            // hashes, tokens
                 '/[\w.+-]+@[\w-]+\.[\w.]+/',                                       // emails
                 '/\b\d+\b/',                                                       // any number
                 '/\s+/',
             ],
-            ['{uuid}', '{hash}', '{email}', '{n}', ' '],
+            ['{id}', '{uuid}', '{hash}', '{email}', '{n}', ' '],
             $message,
-        ));
+        ) ?? $message);
     }
 
     /**
