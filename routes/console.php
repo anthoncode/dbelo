@@ -124,7 +124,51 @@ Schedule::command(FetchPayPalChargesCommand::class, ['--days' => 7])
 | it while people are working is asking for lock contention on the one table
 | every admin action writes to.
 */
-Schedule::command('model:prune', ['--model' => [ActivityLog::class]])
+/*
+| ── WHY THE PRUNING RUNS IN-PROCESS AND NOT AS A COMMAND ────────────────
+|
+| Schedule::command() does not call the command. It builds a shell line and
+| FORKS A NEW PHP PROCESS for it. On this host that fork is the failure:
+|
+|   ProcessStartFailedException: The command "'/opt/cpanel/ea-php83/root/
+|   usr/bin/php' 'artisan' model:prune --model='App\Models\ErrorGroup'
+|   > '/dev/null' 2>&1" failed.
+|
+| Failed to START. It never ran. CloudLinux caps how many processes an
+| account may have at once, and between 03:20 and 03:50 this scheduler asks
+| for three more — next to the nightly backup, and alongside a queue worker
+| that cron starts every single minute of the day. Past the cap the fork is
+| simply refused.
+|
+| The cost of that was not an error nobody read. It was the pruning SILENTLY
+| NOT HAPPENING, which is how error_groups reached 564 MB of a 620 MB
+| database before anyone noticed — the one table whose job is to tell you
+| when something is wrong.
+|
+| Artisan::call() runs the same command inside the process already running.
+| Nothing is forked, so nothing can refuse it.
+|
+| WHAT IT COSTS: isolation. A fatal inside one prune would take the rest of
+| the scheduler run with it, which a separate process would have contained.
+| The try/catch buys that back — report it and let the next one run.
+|
+| A BLOCK CLOSURE, NEVER AN ARROW FUNCTION. See the note further down about
+| CallbackEvent reading a `false` return as a failed task: an arrow function
+| hands back whatever its expression returned, and this one must hand back
+| nothing at all.
+*/
+$prune = function (string ...$models): void {
+    try {
+        Artisan::call('model:prune', ['--model' => $models]);
+    } catch (\Throwable $e) {
+        report($e);
+    }
+};
+
+Schedule::call(function () use ($prune): void {
+    $prune(ActivityLog::class);
+})
+    ->name('prune-activity-log')
     ->dailyAt('03:20')
     ->withoutOverlapping();
 
@@ -138,7 +182,10 @@ Schedule::command('model:prune', ['--model' => [ActivityLog::class]])
 |
 | The daily counts go with it through the foreign key's cascade.
 */
-Schedule::command('model:prune', ['--model' => [ErrorGroup::class]])
+Schedule::call(function () use ($prune): void {
+    $prune(ErrorGroup::class);
+})
+    ->name('prune-error-groups')
     ->dailyAt('03:30')
     ->withoutOverlapping();
 
@@ -170,13 +217,27 @@ Schedule::command('model:prune', ['--model' => [ErrorGroup::class]])
 | rule added the day a table becomes a problem is a retention rule written
 | under pressure, against data somebody has started to rely on.
 */
-Schedule::command('model:prune', ['--model' => [
-    NotFound::class,
-    SearchDaily::class,
-    ErrorDaily::class,
-    WebhookEvent::class,
-    CampaignSend::class,
-]])
+Schedule::call(function () use ($prune): void {
+    /*
+     * One call with five models, exactly as before — and that is a real
+     * decision, not a transcription. model:prune stops at the first model
+     * that throws, so anything listed after it is never pruned. That is how
+     * CampaignSend, last in this list, hid a broken prunable() query for two
+     * months while the four above it ran fine every night.
+     *
+     * Kept as one call because the alternative is five forks, which is the
+     * problem this whole block exists to avoid. The try/catch around
+     * Artisan::call still reports the failure.
+     */
+    $prune(
+        NotFound::class,
+        SearchDaily::class,
+        ErrorDaily::class,
+        WebhookEvent::class,
+        CampaignSend::class,
+    );
+})
+    ->name('prune-logs')
     ->dailyAt('03:50')
     ->withoutOverlapping();
 
@@ -268,7 +329,10 @@ Schedule::call(function () {
 | in this project: only what somebody already dispositioned, and never an
 | open item.
 */
-Schedule::command('model:prune', ['--model' => [LoginAttempt::class, AbuseSignal::class]])
+Schedule::call(function () use ($prune): void {
+    $prune(LoginAttempt::class, AbuseSignal::class);
+})
+    ->name('prune-security-log')
     ->dailyAt('03:40')
     ->withoutOverlapping();
 
