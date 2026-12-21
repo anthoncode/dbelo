@@ -52,6 +52,41 @@ class StorageMigrationTest extends TestCase
         ]);
     }
 
+    /**
+     * A remote disk that is both faked AND configured.
+     *
+     * ── WHY THE CONFIGURATION IS WRITTEN OUT HERE ────────────────────────
+     *
+     * Storage::fake() swaps the disk INSTANCE and leaves config alone. That
+     * is precisely what lets these tests exercise the remote path — the
+     * driver still reads 's3', so ObjectStorage still treats it as remote —
+     * but it also means the disk's credentials were whatever happened to be
+     * in the developer's .env.
+     *
+     * On a machine that had been set up for R2 the bucket was there and the
+     * tests passed. On a clean checkout it was null, ObjectStorage refused
+     * to serve from a disk it could not build, and the test failed with a
+     * 503 it had every right to return.
+     *
+     * Green on one laptop and red on the runner, for a reason that had
+     * nothing to do with the code under test. A test that reads the
+     * environment is a test that cannot be trusted either way.
+     */
+    protected function fakeRemoteDisk(string $disk): void
+    {
+        config(["filesystems.disks.{$disk}" => [
+            'driver' => 's3',
+            'key' => 'test-key',
+            'secret' => 'test-secret',
+            'bucket' => 'test-bucket',
+            'endpoint' => 'https://example.r2.cloudflarestorage.com',
+            'use_path_style_endpoint' => true,
+            'throw' => false,
+        ]]);
+
+        Storage::fake($disk);
+    }
+
     protected function soundOnDisk(string $disk, string $purpose = 'download'): Sound
     {
         $sound = Sound::create([
@@ -169,10 +204,7 @@ class StorageMigrationTest extends TestCase
      */
     public function test_a_file_in_a_bucket_is_handed_over_as_a_redirect_after_the_gate_has_run(): void
     {
-        // The fake replaces the disk instance, not its configuration — so
-        // the driver is still 's3' and ObjectStorage still treats it as
-        // remote, which is exactly the path under test.
-        Storage::fake('r2');
+        $this->fakeRemoteDisk('r2');
 
         $this->assertTrue(ObjectStorage::isRemote('r2'));
 
@@ -220,7 +252,7 @@ class StorageMigrationTest extends TestCase
     public function test_a_verified_copy_repoints_the_row_and_removes_the_original(): void
     {
         Storage::fake('sounds_private');
-        Storage::fake('r2');
+        $this->fakeRemoteDisk('r2');
 
         $sound = $this->soundOnDisk('sounds_private');
         $file = $sound->files()->first();
@@ -241,7 +273,7 @@ class StorageMigrationTest extends TestCase
     public function test_keep_leaves_the_original_in_place(): void
     {
         Storage::fake('sounds_private');
-        Storage::fake('r2');
+        $this->fakeRemoteDisk('r2');
 
         $sound = $this->soundOnDisk('sounds_private');
         $file = $sound->files()->first();
