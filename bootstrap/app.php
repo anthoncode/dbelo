@@ -9,6 +9,7 @@ use App\Http\Middleware\VerifyCaptcha;
 use App\Http\Middleware\WatchTraffic;
 use App\Services\ErrorReporter;
 use App\Services\RedirectResolver;
+use App\Support\CloudflareIps;
 use App\Support\DatabaseDown;
 use App\Support\Homepage;
 use Illuminate\Foundation\Application;
@@ -51,14 +52,28 @@ return Application::configure(basePath: dirname(__DIR__))
         | inflating a download count. Several hours went into those counters
         | being honest; this would undo it in one line.
         |
-        | Localhost only is both sufficient and safe. A request that really
-        | arrives from 127.0.0.1 came from a process already on this machine
-        | — the tunnel client — and shared hosting in production has no
-        | proxy there, so the list is empty of effect where it is not needed.
+        | ── THE TWO PROXIES THAT ARE REAL ───────────────────────────────
+        |
+        | LOCALHOST IS THE TUNNEL. A request that really arrives from
+        | 127.0.0.1 came from a process already on this machine, and the
+        | only thing that forwards from there is the tunnel client.
+        |
+        | CLOUDFLARE IS PRODUCTION. With the site behind the orange cloud
+        | every request reaches this server from Cloudflare, and the
+        | visitor's own address survives only in X-Forwarded-For. Naming
+        | the published ranges keeps that header believable from the one
+        | proxy that is really in front, and from nobody else — which is
+        | the same rule as above, applied to a second machine rather than
+        | relaxed. CloudflareIps holds the list, where it came from, and
+        | what it deliberately does not protect against.
+        |
+        | The ranges are harmless before the proxy is switched on: nothing
+        | arrives from those addresses until it is.
         */
         $middleware->trustProxies(at: [
             '127.0.0.1',
             '::1',
+            ...CloudflareIps::all(),
         ]);
 
         // Runs on every web request: enforces suspensions on sessions that
