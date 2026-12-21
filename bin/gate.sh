@@ -23,11 +23,27 @@
 # change that passes locally and fails in the pipeline -- and worse, how you
 # come to trust a result that was never the real one.
 #
-# ── IT NEVER FAILS THE SHELL ─────────────────────────────────────────────
+# ── IT WRITES THE LOG *AND* RETURNS THE VERDICT ──────────────────────────
 #
-# The exit code is recorded in the file rather than returned, because the
-# point is to always produce a readable artefact. A script that dies before
-# writing its log is the problem it was written to solve.
+# Two properties, and the first version of this file confused them.
+#
+# It must ALWAYS produce a readable artefact — a script that dies before
+# writing its log is the problem it was written to solve. So nothing is
+# allowed to abort it: no `set -e`, and the whole run is captured.
+#
+# But it must ALSO return the verdict, and the first version did not. It
+# recorded the exit code inside the file and then handed the shell a
+# cheerful zero. Which meant this, pasted a dozen times and believed every
+# time, was never a guard at all:
+#
+#     bash bin/gate.sh && bash bin/ship.sh "..."
+#
+# The && always held. Two broken commits went to main behind a gate that had
+# already noticed and could not say so out loud.
+#
+# Writing the log and returning the code are not in tension: write first,
+# then exit with it. That is what the last line does, and it is the whole
+# reason this script is worth running.
 
 set -u
 
@@ -63,4 +79,13 @@ mkdir -p "$(dirname "$OUT")"
 # Only the verdict on screen. The detail is in the file, in full.
 tail -4 "$OUT"
 echo
-echo "--> complete output: $OUT"
+
+if [ "${code:-1}" -eq 0 ]; then
+    echo "--> GATE PASSED. Full output: $OUT"
+else
+    echo "--> GATE FAILED (exit ${code:-1}). Full output: $OUT"
+fi
+
+# The log is written and shown; only now is it safe to carry the verdict out
+# to the shell. Anything chained behind `&&` depends on this line existing.
+exit "${code:-1}"

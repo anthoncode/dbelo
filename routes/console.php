@@ -160,7 +160,7 @@ Schedule::command(FetchPayPalChargesCommand::class, ['--days' => 7])
 $prune = function (string ...$models): void {
     try {
         Artisan::call('model:prune', ['--model' => $models]);
-    } catch (\Throwable $e) {
+    } catch (Throwable $e) {
         report($e);
     }
 };
