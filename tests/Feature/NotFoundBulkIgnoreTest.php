@@ -100,6 +100,61 @@ class NotFoundBulkIgnoreTest extends TestCase
         );
     }
 
+    /* ════════ Coming back, which is what makes filing safe ════════ */
+
+    /**
+     * The test this feature could not ship without.
+     *
+     * Filing used to be permanent: status was absent from the upsert in
+     * bump(), so an ignored URL stayed ignored however many requests
+     * arrived afterwards. One row at a time, with somebody reading it
+     * first, that was survivable. With a button that files fourteen
+     * hundred at once it is not — the one real broken link among them
+     * would be hidden silently and for ever.
+     */
+    public function test_a_filed_url_comes_back_as_soon_as_something_links_to_it(): void
+    {
+        $miss = $this->miss('a-page-that-moved', 'ignored');
+
+        NotFound::bump('a-page-that-moved', 'https://somewhere.example/post', 'Mozilla/5.0');
+
+        $back = $miss->fresh();
+
+        $this->assertSame('open', $back->status, 'Something links to it, so it is a broken link again.');
+        $this->assertSame(4, $back->hits, 'And the hit was counted.');
+    }
+
+    public function test_a_filed_url_nothing_links_to_stays_filed_however_often_it_is_asked_for(): void
+    {
+        $miss = $this->miss('items/guessed/1016', 'ignored');
+
+        for ($i = 0; $i < 5; $i++) {
+            NotFound::bump('items/guessed/1016', null, 'Mozilla/5.0');
+        }
+
+        $after = $miss->fresh();
+
+        $this->assertSame(
+            'ignored',
+            $after->status,
+            'Volume alone is a machine asking repeatedly, which is the case filing is for.',
+        );
+        $this->assertSame(8, $after->hits, 'The requests are still counted, they just do not reopen it.');
+    }
+
+    public function test_a_scanner_probe_stays_filed_even_with_a_referrer(): void
+    {
+        $probe = $this->miss('wp-login.php', 'noise');
+
+        NotFound::bump('wp-login.php', 'https://somewhere.example/post', 'Mozilla/5.0');
+
+        $this->assertSame(
+            'noise',
+            $probe->fresh()->status,
+            'A scanner probe with a referrer is a scanner probe with a spoofed referrer.',
+        );
+    }
+
     public function test_changing_the_filter_clears_the_selection(): void
     {
         $miss = $this->miss('items/something/1016');

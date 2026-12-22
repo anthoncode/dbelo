@@ -410,12 +410,16 @@ new #[Layout('layouts.admin')] #[Title('Redirects')] class extends Component {
     /**
      * File every open broken URL, in one press.
      *
-     * Ignoring is not deleting, and that is what makes a button this blunt
-     * reasonable. The rows leave the list, the nightly prune removes them
-     * much later, and anything that asks for one of those URLs again is
-     * still counted on the row that stays — so a link that really is
-     * broken and really is being followed comes back on its own, with its
-     * hits climbing.
+     * Ignoring is not deleting, and one specific thing makes a button this
+     * blunt reasonable: a filed URL that something LINKS to comes back by
+     * itself. NotFound::bump() reopens it the moment a request for it
+     * arrives carrying a referrer, which is this screen's own definition of
+     * the thing worth fixing.
+     *
+     * That line had to be written before this button could exist. Without
+     * it, filing was permanent and silent, and the one real broken link
+     * among fourteen hundred bot guesses would have been buried by the
+     * press that cleared them.
      *
      * The list it clears was 1,407 rows, of which the ones worth a
      * decision were a handful. A screen that asks for a decision on every
@@ -427,7 +431,7 @@ new #[Layout('layouts.admin')] #[Title('Redirects')] class extends Component {
 
         $this->missNote = $filed === 1
             ? '1 broken URL filed.'
-            : "{$filed} broken URLs filed. Anything still being asked for will come back on its own.";
+            : "{$filed} broken URLs filed. Any that something still links to will come back here on its own.";
 
         $this->selectedMisses = [];
 
@@ -942,7 +946,7 @@ new #[Layout('layouts.admin')] #[Title('Redirects')] class extends Component {
 
                     @if (! $showNoise && $this->misses->total() > 0)
                         <button type="button" wire:click="ignoreAllOpen"
-                                wire:confirm="Ignore all {{ number_format($this->misses->total()) }} broken URLs?&#10;&#10;Nothing is deleted. Anything still being asked for comes back on its own."
+                                wire:confirm="Ignore all {{ number_format($this->misses->total()) }} broken URLs?&#10;&#10;Nothing is deleted. Any of them that something out there still links to will come back to this list on its own."
                                 class="inline-flex items-center gap-2 rounded-full bg-raised px-3.5 py-1.5 text-[0.78rem] text-paper/60 transition duration-200 ease-dbelo hover:text-paper">
                             <x-icon name="eye-slash" style="solid" class="text-[0.72rem]" />
                             Ignore all {{ number_format($this->misses->total()) }}
@@ -983,7 +987,7 @@ new #[Layout('layouts.admin')] #[Title('Redirects')] class extends Component {
                             </button>
 
                             <span class="text-[0.76rem] text-paper/40">
-                                Nothing is deleted — they leave this list, and anything still asking for them keeps being counted.
+                                Nothing is deleted — and any of them that something still links to comes back here on its own.
                             </span>
                         @endif
 

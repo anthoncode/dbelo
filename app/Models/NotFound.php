@@ -101,12 +101,62 @@ class NotFound extends Model
             [
                 'hits' => DB::raw('not_founds.hits + 1'),
                 'last_seen_at' => $now,
-                // The referrer is overwritten on purpose: the most recent one
-                // is the one still sending people here.
-                'referrer' => DB::raw('values(referrer)'),
-                'user_agent' => DB::raw('values(user_agent)'),
+                /*
+                 * NAMED, NOT WRITTEN OUT AS SQL.
+                 *
+                 * These used to be raw MySQL for "the value being
+                 * inserted", a form that exists nowhere else: SQLite and
+                 * Postgres spell it excluded.referrer. Production is MySQL
+                 * so it worked, and the tests run on SQLite so this method
+                 * could not be called from a test at all — the first one
+                 * that tried died on a syntax error.
+                 *
+                 * Listed by name, Laravel writes whichever form the driver
+                 * wants. The behaviour is identical and the function becomes
+                 * testable, which is the part that was actually missing.
+                 *
+                 * The referrer is overwritten on purpose: the most recent
+                 * one is the one still sending people here.
+                 */
+                'referrer',
+                'user_agent',
             ],
         );
+
+        /*
+         * ── A FILED URL COMES BACK WHEN SOMETHING LINKS TO IT ────────────
+         *
+         * Status used to be absent from the upsert above, so an ignored row
+         * stayed ignored for ever — a thousand more requests could not bring
+         * it back. That was survivable while ignoring happened one row at a
+         * time, with somebody reading the row first. It stopped being
+         * survivable the moment the screen grew a button that files every
+         * open row at once: whatever real broken link was among them would
+         * have been hidden silently and permanently.
+         *
+         * A REFERRER IS THE CONDITION, and it is the screen's own definition
+         * of the thing worth fixing: something out there points at this URL
+         * and will keep sending people until somebody deals with it. Bots
+         * guessing paths send none, so the noise stays filed.
+         *
+         * A SECOND STATEMENT, not a condition inside the upsert, because
+         * writing that condition means writing MySQL by hand and losing
+         * exactly what the change above just bought back. It runs only when
+         * a referrer arrived, which on a path nobody links to is never.
+         *
+         * NOT reopened on volume alone: a filed URL nothing links to can be
+         * requested for ever without coming back, because that is a machine
+         * asking repeatedly, which is the case filing is for.
+         *
+         * 'noise' is left alone — a scanner probe with a referrer is a
+         * scanner probe with a spoofed referrer.
+         */
+        if ($referrer) {
+            static::query()
+                ->where('path', $path)
+                ->where('status', 'ignored')
+                ->update(['status' => 'open']);
+        }
     }
 
     /** Is anything still linking here, or is this only direct traffic? */
