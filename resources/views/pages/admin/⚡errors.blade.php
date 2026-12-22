@@ -19,6 +19,17 @@ new #[Layout('layouts.admin')] #[Title('Error logs')] class extends Component {
 
     public ?int $expanded = null;
 
+    /**
+     * Ids ticked in the list, as strings — Livewire sends checkbox values
+     * that way and casting on arrival is one place instead of three.
+     *
+     * @var list<string>
+     */
+    public array $selected = [];
+
+    /** What the last bulk action actually did, shown where it happened. */
+    public string $bulkNote = '';
+
     public function mount(): void
     {
         abort_unless(auth()->user()?->isAdmin(), 403);
@@ -29,6 +40,20 @@ new #[Layout('layouts.admin')] #[Title('Error logs')] class extends Component {
         if (in_array($key, ['search', 'status'], true)) {
             $this->resetPage();
             $this->expanded = null;
+        }
+
+        /*
+         * A tick survives into a list it is no longer part of. Changing the
+         * filter, the search or the page replaces every row on screen, so a
+         * selection made against the old rows would act on things the person
+         * can no longer see — which is the whole failure mode a bulk action
+         * has to avoid. Cleared here, and intersected again at the moment of
+         * acting, because this hook does not fire for every route into a new
+         * page and one guard that can be bypassed is not a guard.
+         */
+        if (in_array($key, ['search', 'status'], true) || str_starts_with($key, 'paginators')) {
+            $this->selected = [];
+            $this->bulkNote = '';
         }
     }
 
@@ -95,6 +120,101 @@ new #[Layout('layouts.admin')] #[Title('Error logs')] class extends Component {
         ErrorGroup::findOrFail($id)->reopen();
 
         unset($this->groups, $this->summary, $this->statusCounts);
+    }
+
+    /* ─────────────────────── Acting on several ─────────────────────── */
+
+    /**
+     * The ids actually on screen right now.
+     *
+     * Every bulk action is intersected with this. A person can only consent
+     * to what they can read, so the set the button acts on and the set the
+     * list shows have to be the same set by construction, not by habit.
+     *
+     * @return list<int>
+     */
+    #[Computed]
+    public function visibleIds(): array
+    {
+        return $this->groups->pluck('id')->all();
+    }
+
+    public function toggleAllVisible(): void
+    {
+        $visible = array_map('strval', $this->visibleIds());
+
+        // Every one already ticked means the button is an "unselect all".
+        $this->selected = array_diff($visible, $this->selected) === []
+            ? []
+            : $visible;
+
+        $this->bulkNote = '';
+    }
+
+    /**
+     * Resolve everything ticked and on screen.
+     *
+     * Resolving is not deleting and not hiding: it means "tell me if this
+     * happens again". A group that recurs reopens on its own with the Came
+     * back badge, which is the tracker reporting that the fix did not work.
+     * That is what makes doing it to twenty rows at once safe — the ones
+     * that were not really fixed come back and say so.
+     *
+     * Groups already in the target state are skipped rather than rewritten,
+     * so resolved_at keeps pointing at the moment somebody first decided,
+     * not at the last time a button was pressed near it.
+     */
+    public function resolveSelected(): void
+    {
+        $this->applyToSelected('resolved', fn (ErrorGroup $g) => $g->resolve());
+    }
+
+    public function muteSelected(): void
+    {
+        $this->applyToSelected('muted', fn (ErrorGroup $g) => $g->mute());
+    }
+
+    /**
+     * @param  string  $targetStatus  the status rows should end up in
+     * @param  \Closure(ErrorGroup): void  $action
+     */
+    private function applyToSelected(string $targetStatus, \Closure $action): void
+    {
+        $ids = array_intersect(
+            array_map('intval', $this->selected),
+            $this->visibleIds(),
+        );
+
+        if ($ids === []) {
+            return;
+        }
+
+        $groups = ErrorGroup::whereIn('id', $ids)->get();
+        $changed = 0;
+
+        foreach ($groups as $group) {
+            if ($group->status === $targetStatus) {
+                continue;   // already there; leave its timestamps alone
+            }
+
+            $action($group);
+            $changed++;
+        }
+
+        $skipped = $groups->count() - $changed;
+
+        $this->bulkNote = trim(sprintf(
+            '%d %s %s.%s',
+            $changed,
+            $changed === 1 ? 'group' : 'groups',
+            $targetStatus,
+            $skipped > 0 ? " {$skipped} already were." : '',
+        ));
+
+        $this->selected = [];
+        $this->expanded = null;
+
+        unset($this->groups, $this->summary, $this->statusCounts, $this->visibleIds);
     }
 }; ?>
 
@@ -166,12 +286,62 @@ new #[Layout('layouts.admin')] #[Title('Error logs')] class extends Component {
             @endforeach
         </div>
 
+        {{-- ══════════════════════════════════════════════════════════
+             ACTING ON SEVERAL
+
+             The bar only exists while something is ticked, and it names the
+             number it will act on. A bulk control that is always present,
+             with the count somewhere else, is how people act on a set they
+             did not mean — so the count and the verb share one sentence.
+
+             It says what resolving IS, right next to the button that does
+             it. Nobody reads documentation at the moment of pressing, and
+             "resolve" sounds like "delete" to anyone who has not been told
+             otherwise.
+             ══════════════════════════════════════════════════════════ --}}
+        @if (filled($this->visibleIds))
+            <div class="flex flex-wrap items-center gap-3 border-t border-hairline px-5 py-3">
+                <button type="button" wire:click="toggleAllVisible"
+                        class="text-[0.78rem] text-paper/50 transition hover:text-paper">
+                    {{ count($this->selected) === count($this->visibleIds) ? 'Clear selection' : 'Select the '.count($this->visibleIds).' on this page' }}
+                </button>
+
+                @if (filled($this->selected))
+                    <span class="text-[0.78rem] text-paper/35">·</span>
+
+                    <button type="button" wire:click="resolveSelected"
+                            class="inline-flex items-center gap-2 rounded-full bg-success/15 px-3.5 py-1.5 text-[0.78rem] text-success transition duration-200 ease-dbelo hover:bg-success/25">
+                        <x-icon name="check" style="solid" class="text-[0.72rem]" />
+                        Resolve {{ count($this->selected) }}
+                    </button>
+
+                    <button type="button" wire:click="muteSelected"
+                            class="inline-flex items-center gap-2 rounded-full bg-raised px-3.5 py-1.5 text-[0.78rem] text-paper/55 transition duration-200 ease-dbelo hover:text-paper">
+                        <x-icon name="bell-slash" style="solid" class="text-[0.72rem]" />
+                        Mute {{ count($this->selected) }}
+                    </button>
+
+                    <span class="text-[0.76rem] text-paper/40">
+                        Nothing is deleted — a resolved group reopens by itself if the error happens again.
+                    </span>
+                @endif
+
+                @if ($bulkNote !== '')
+                    <span class="ml-auto text-[0.78rem] text-success">{{ $bulkNote }}</span>
+                @endif
+            </div>
+        @endif
+
         <div class="divide-y divide-hairline">
             @forelse ($this->groups as $group)
                 @php $trend = $group->trend(30); $peak = max(1, max(array_column($trend, 'count'))); @endphp
 
                 <div wire:key="err-{{ $group->id }}">
                     <div class="flex items-start gap-3.5 px-5 py-4">
+
+                        <input type="checkbox" value="{{ $group->id }}" wire:model.live="selected"
+                               aria-label="Select this problem"
+                               class="mt-1 size-3.5 shrink-0 cursor-pointer rounded border-hairline bg-raised text-brand focus:ring-1 focus:ring-brand" />
 
                         <span @class([
                             'mt-1.5 size-2 shrink-0 rounded-full',
