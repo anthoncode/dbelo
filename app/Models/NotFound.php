@@ -197,6 +197,39 @@ class NotFound extends Model
                 // Dealt with, and quiet for half a year.
                 $q->whereNotIn('status', ['open', 'noise'])
                     ->where('last_seen_at', '<', now()->subDays(180));
+            })
+            /*
+             * ── THE EXCEPTION TO "AN OPEN 404 IS NEVER PRUNED" ───────────
+             *
+             * Added in December 2026, after the list reached 1,400 rows of
+             * which essentially none were broken links: bots asking this
+             * site for another site's URLs. The original rule had no way to
+             * end, so "open" became where that arrives and stays, and a
+             * counter that only goes up is one nobody reads.
+             *
+             * It applies only to a row that NOTHING LINKS TO and that
+             * nobody has asked for in three months. If something still
+             * points at it, last_seen_at keeps moving and it is never
+             * reached.
+             *
+             * ── WHY THIS IS NOT THE SAME DECISION AS DELETING AN ERROR ───
+             *
+             * An unexamined error group is deleted once and gone: the
+             * occurrence that produced it is in the past and nothing will
+             * recreate the row. A 404 is the opposite — the very next
+             * request for that path records it again, from scratch, with
+             * its hit count starting over. Forgetting one cannot lose
+             * information that is still arriving.
+             *
+             * What it costs is the hit history, and the history of a URL
+             * nobody has requested in ninety days is not evidence anybody
+             * was going to use.
+             */
+            ->orWhere(function (Builder $q) {
+                $q->where('status', 'open')
+                    ->whereNull('referrer')
+                    ->whereNull('redirect_id')
+                    ->where('last_seen_at', '<', now()->subDays(90));
             });
     }
 }
