@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\ActivityLog;
 use App\Models\ErrorGroup;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
@@ -163,10 +164,15 @@ new #[Layout('layouts.admin')] #[Title('Error logs')] class extends Component {
             ->orderBy('id')
             ->chunkById(200, function ($groups) use (&$closed) {
                 foreach ($groups as $group) {
-                    $group->resolve();
+                    $group->resolve(audit: false);
                     $closed++;
                 }
             });
+
+        // One line in the activity log, not one per group: a sweep is a
+        // single decision, and writing it out N times is how an audit trail
+        // buries the entries worth reading.
+        ActivityLog::record('error.bulk.resolved', null, "Cleared the log: {$closed} open problems resolved at once.");
 
         $this->bulkNote = $closed === 1
             ? '1 group resolved. It will reopen by itself if it happens again.'
@@ -222,12 +228,12 @@ new #[Layout('layouts.admin')] #[Title('Error logs')] class extends Component {
      */
     public function resolveSelected(): void
     {
-        $this->applyToSelected('resolved', fn (ErrorGroup $g) => $g->resolve());
+        $this->applyToSelected('resolved', fn (ErrorGroup $g) => $g->resolve(audit: false));
     }
 
     public function muteSelected(): void
     {
-        $this->applyToSelected('muted', fn (ErrorGroup $g) => $g->mute());
+        $this->applyToSelected('muted', fn (ErrorGroup $g) => $g->mute(audit: false));
     }
 
     /**
@@ -255,6 +261,14 @@ new #[Layout('layouts.admin')] #[Title('Error logs')] class extends Component {
 
             $action($group);
             $changed++;
+        }
+
+        if ($changed > 0) {
+            ActivityLog::record(
+                'error.bulk.'.$targetStatus,
+                null,
+                "{$changed} problems {$targetStatus} together from the list.",
+            );
         }
 
         $skipped = $groups->count() - $changed;

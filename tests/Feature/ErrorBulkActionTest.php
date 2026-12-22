@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ActivityLog;
 use App\Models\ErrorGroup;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -129,5 +130,51 @@ class ErrorBulkActionTest extends TestCase
             ->set('selected', [(string) $fresh->id, (string) $already->id])
             ->call('resolveSelected')
             ->assertSet('bulkNote', '1 group resolved. 1 already were.');
+    }
+
+    /* ═══════════ The trail, so this is never a mystery again ═══════════ */
+
+    /**
+     * Written because it was not.
+     *
+     * On 22 December 2026 twenty groups were reopened in the same second,
+     * and nothing anywhere recorded who did it or how. The only way to tell
+     * it had happened at all was that resolved_at had been emptied.
+     */
+    public function test_reopening_leaves_a_trail(): void
+    {
+        $group = $this->group('closed, then reopened', 'resolved');
+
+        $group->reopen();
+
+        $this->assertSame(
+            1,
+            ActivityLog::where('action', 'error.reopened')->where('subject_id', $group->id)->count(),
+        );
+    }
+
+    /**
+     * A sweep is one decision, so it leaves one line.
+     *
+     * Fourteen hundred entries would bury the twenty a year worth reading,
+     * which is the activity log's own stated way of failing.
+     */
+    public function test_clearing_the_whole_log_writes_one_entry_not_one_per_group(): void
+    {
+        $this->group('one');
+        $this->group('two');
+        $this->group('three');
+
+        Livewire::actingAs($this->admin())
+            ->test('pages::admin.errors')
+            ->call('resolveAllOpen');
+
+        $this->assertSame(1, ActivityLog::where('action', 'error.bulk.resolved')->count());
+
+        $this->assertSame(
+            0,
+            ActivityLog::where('action', 'error.resolved')->count(),
+            'The sweep wrote a line per group as well, which is how a trail stops being read.',
+        );
     }
 }

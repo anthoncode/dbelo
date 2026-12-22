@@ -88,6 +88,21 @@ class ActivityCatalog
      * @var array<string, array{label: string, icon: string, category: string, severity: string}>
      */
     public const ACTIONS = [
+        /*
+         * ─── The error log ──────────────────────────────────────────────
+         *
+         * Not the errors themselves — those have their own screen built for
+         * counting. These are the DECISIONS somebody made about them, which
+         * is a different question and the one this log exists to answer.
+         * Reopening is the loud one: it undoes a judgement and, in bulk,
+         * can undo twenty.
+         */
+        'error.resolved' => ['label' => 'Error marked resolved', 'icon' => 'check', 'category' => 'system', 'severity' => 'info'],
+        'error.muted' => ['label' => 'Error muted', 'icon' => 'bell-slash', 'category' => 'system', 'severity' => 'info'],
+        'error.reopened' => ['label' => 'Error reopened', 'icon' => 'rotate-left', 'category' => 'system', 'severity' => 'warning'],
+        'error.bulk.resolved' => ['label' => 'Error log cleared', 'icon' => 'check-double', 'category' => 'system', 'severity' => 'warning'],
+        'error.bulk.muted' => ['label' => 'Errors muted together', 'icon' => 'bell-slash', 'category' => 'system', 'severity' => 'warning'],
+
         // ─── Accounts, done by staff to somebody else ────────────────────
         'user.role.changed' => ['label' => 'Role changed', 'icon' => 'user-shield', 'category' => 'security', 'severity' => 'warning'],
         'user.suspended' => ['label' => 'Account suspended', 'icon' => 'user-slash', 'category' => 'security', 'severity' => 'danger'],

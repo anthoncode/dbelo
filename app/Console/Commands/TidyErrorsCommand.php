@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\ActivityLog;
 use App\Models\ErrorGroup;
 use Carbon\CarbonInterface;
 use Illuminate\Console\Command;
@@ -123,8 +124,15 @@ class TidyErrorsCommand extends Command
          * the status and quietly skip both.
          */
         foreach ($stale as $group) {
-            $group->resolve();
+            $group->resolve(audit: false);
         }
+
+        // One entry for the sweep, not one per group.
+        ActivityLog::record(
+            'error.bulk.resolved',
+            null,
+            "{$stale->count()} problems resolved by errors:tidy after {$days} days of silence.",
+        );
 
         $this->components->info("Closed {$stale->count()}. Any that happen again will reopen on their own.");
 

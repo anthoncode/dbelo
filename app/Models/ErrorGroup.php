@@ -65,7 +65,26 @@ class ErrorGroup extends Model
         return $this->regressed_at !== null && $this->isOpen();
     }
 
-    public function resolve(): void
+    /**
+     * ── WHY THE AUDIT LIVES HERE AND NOT AT THE BUTTONS ──────────────────
+     *
+     * Because there are four ways into each of these now — the row button,
+     * the bulk bar, the clear-everything button and an artisan command —
+     * and a trail that is written at the call site is a trail with however
+     * many holes in it as somebody forgot. Written where the state actually
+     * changes, a route added next year is audited without anybody
+     * remembering to.
+     *
+     * $audit exists for exactly one case: an action over many rows at once,
+     * which writes ONE row saying so instead of fourteen hundred. The
+     * activity log's own rule is that burying the twenty entries a year
+     * that matter is the way it stops being read.
+     *
+     * This was added on 22 December 2026, after twenty groups were reopened
+     * in the same second by something nobody could identify afterwards —
+     * because none of this was recorded anywhere.
+     */
+    public function resolve(bool $audit = true): void
     {
         $this->update([
             'status' => 'resolved',
@@ -75,16 +94,28 @@ class ErrorGroup extends Model
             // fix, not still flagged for the one before it.
             'regressed_at' => null,
         ]);
+
+        if ($audit) {
+            ActivityLog::record('error.resolved', $this, $this->shortClass().' — '.$this->shortMessage());
+        }
     }
 
-    public function mute(): void
+    public function mute(bool $audit = true): void
     {
         $this->update(['status' => 'muted', 'resolved_at' => null, 'regressed_at' => null]);
+
+        if ($audit) {
+            ActivityLog::record('error.muted', $this, $this->shortClass().' — '.$this->shortMessage());
+        }
     }
 
-    public function reopen(): void
+    public function reopen(bool $audit = true): void
     {
         $this->update(['status' => 'open', 'resolved_at' => null, 'resolved_by' => null]);
+
+        if ($audit) {
+            ActivityLog::record('error.reopened', $this, $this->shortClass().' — '.$this->shortMessage());
+        }
     }
 
     /* ────────────────────────── Presentation ────────────────────────── */
@@ -167,8 +198,28 @@ class ErrorGroup extends Model
      */
     public function prunable(): Builder
     {
+        /*
+         * THIRTY DAYS, lowered from a hundred and eighty on 22 December
+         * 2026.
+         *
+         * A resolved group is kept for one reason: so that a recurrence can
+         * be recognised as a RETURN rather than arriving as a brand new
+         * problem with no history. That memory only has to outlast the
+         * window in which the fault could plausibly come back — and a fault
+         * that has been silent for a month is one the fix held for.
+         *
+         * Six months bought a little more certainty and cost the screen its
+         * legibility: the resolved tab reached 221 rows, which is a wall
+         * rather than a record, and a wall is not read. The thing being
+         * protected was the operator's ability to notice something, so
+         * trading that for a longer memory had it backwards.
+         *
+         * An OPEN group is still never pruned at any age. Nobody looked at
+         * it, and deleting an unexamined error decides on the operator's
+         * behalf that it did not matter.
+         */
         return static::query()
             ->whereIn('status', ['resolved', 'muted'])
-            ->where('last_seen_at', '<', now()->subDays(180));
+            ->where('last_seen_at', '<', now()->subDays(30));
     }
 }
