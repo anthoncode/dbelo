@@ -55,13 +55,23 @@ class SendErrorDigestCommand extends Command
          */
         $fresh = ErrorGroup::query()
             ->where('first_seen_at', '>=', now()->subHours($hours))
+            /*
+             * Only what is still waiting on somebody.
+             *
+             * A group that appeared this morning and was resolved by lunch
+             * is a decision already taken, and repeating it back at eight
+             * the next morning is how a summary earns the filter that
+             * eventually hides the line that mattered. Status, not age, is
+             * what makes a row worth an email.
+             */
+            ->where('status', 'open')
             ->orderByDesc('count')
             ->get();
 
         $open = ErrorGroup::where('status', 'open')->count();
 
         if ($fresh->isEmpty()) {
-            $this->components->info("Nothing new in the last {$hours} hours. No email sent.");
+            $this->components->info("Nothing new and still open in the last {$hours} hours. No email sent.");
 
             return self::SUCCESS;
         }

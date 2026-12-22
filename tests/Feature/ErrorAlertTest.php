@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Mockery;
 use RuntimeException;
+use Symfony\Component\Console\Exception\CommandNotFoundException;
 use Tests\TestCase;
 
 /**
@@ -117,6 +118,20 @@ class ErrorAlertTest extends TestCase
         $alerts->shouldHaveReceived('errorDigest')->once();
     }
 
+    public function test_a_problem_already_dealt_with_today_is_not_repeated_back(): void
+    {
+        $alerts = $this->spyOnAlerts();
+
+        $this->group('appeared this morning, closed by lunch', [
+            'status' => 'resolved',
+            'resolved_at' => now(),
+        ]);
+
+        Artisan::call('errors:digest');
+
+        $alerts->shouldNotHaveReceived('errorDigest');
+    }
+
     /* ═════════════════════ The regression ═════════════════════ */
 
     /**
@@ -169,6 +184,26 @@ class ErrorAlertTest extends TestCase
         $this->assertFalse(
             app(Alerts::class)->errorDigest(collect(), 0),
             'An empty summary is the email that teaches people to filter the rest.',
+        );
+    }
+
+    /* ═════════════ What never reaches the log at all ═════════════ */
+
+    /**
+     * Tested here because the summary is only readable while every line in
+     * it is worth a decision, and this is the commonest way that stops
+     * being true: somebody mistypes an artisan command.
+     */
+    public function test_a_mistyped_console_command_is_not_an_application_error(): void
+    {
+        app(ErrorReporter::class)->report(
+            new CommandNotFoundException('Command "sounds:prune-localcd" is not defined.'),
+        );
+
+        $this->assertSame(
+            0,
+            ErrorGroup::count(),
+            'A typo at the terminal became a row somebody has to decide about.',
         );
     }
 

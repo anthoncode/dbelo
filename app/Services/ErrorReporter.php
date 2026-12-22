@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\Console\Exception\CommandNotFoundException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 
@@ -50,6 +51,17 @@ class ErrorReporter
         TokenMismatchException::class,
         ModelNotFoundException::class,
         ThrottleRequestsException::class,
+        /*
+         * A mistyped artisan command is a typo, not a fault.
+         *
+         * Symfony throws this before any application code runs, so there is
+         * nothing to fix and nobody to tell — the person who typed it is
+         * already reading the error, with a list of near matches under it.
+         * Left in, every slip at the terminal becomes a row somebody has to
+         * decide about later, and the screen is only useful while every row
+         * on it is worth a decision.
+         */
+        CommandNotFoundException::class,
     ];
 
     /** Longest stack trace kept. Past this it is scroll, not information. */
