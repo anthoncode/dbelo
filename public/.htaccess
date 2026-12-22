@@ -1,3 +1,57 @@
+# ══════════════════════════════════════════════════════════════════════
+# ADDED BY THE HOSTING PROVIDER, NOT BY THIS PROJECT
+#
+# BanaHosting put this on the server on 20 December 2026 (ticket
+# LOW-1793127) while dbelo was being walked by a distributed scraper. It
+# is committed here because it was living ONLY in the server's working
+# tree: `git status` showed public/.htaccess modified, which means the
+# next commit that touched this file would have overwritten the rule
+# silently, or stopped a deploy with a conflict at the worst moment.
+# Tracking it is not an endorsement — it is the only way a change to it
+# can be seen, reviewed, or reverted on purpose.
+#
+# WHAT IT DOES. A download is only served to a visitor who already has
+# the dl_v cookie, and that cookie is set by ANY other request to the
+# site. So a client that goes straight to the file without ever loading
+# a page is bounced to the sound's own page instead. The LiteSpeed block
+# additionally flags those requests for the server's own CAPTCHA.
+#
+# WHAT IT DOES NOT DO. It does not stop a scraper that loads the page
+# first — that one collects the cookie like anybody else. The work of
+# keeping those out is done at the edge, by the Cloudflare managed
+# challenge on /sounds*. Both are in force, so a visitor can meet two
+# controls on one click; downloads were verified working by hand on
+# 21 December 2026, which is the only test that counts here.
+#
+# LOCALLY. The LiteSpeed block is inert off the server. The mod_rewrite
+# block is not: a download opened in a browser before any other page has
+# been visited will bounce to the sound page until the cookie exists.
+# Tests are unaffected — they enter through Laravel, never through this
+# file.
+#
+# The provider left a rollback note at
+# /root/quarantine/antibot-dbelo-20261220/ROLLBACK.txt, which is outside
+# this account and only they can read.
+# ══════════════════════════════════════════════════════════════════════
+
+# BANA-CAPTCHA-SOUNDS LOW-1793127 BEGIN (20-dic-2026; rollback: /root/quarantine/antibot-dbelo-20261220/ROLLBACK.txt)
+<IfModule LiteSpeed>
+RewriteEngine On
+RewriteRule ^sounds/[^/]+/download$ - [E=verifycaptcha]
+</IfModule>
+# BANA-CAPTCHA-SOUNDS LOW-1793127 END
+
+# BANA LOW-1793127: bots que descargan sonidos en masa sin visitar la web
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteCond %{REQUEST_URI} ^/sounds/([^/]+)/download$
+RewriteCond %{HTTP_COOKIE} !dl_v=1
+RewriteRule ^sounds/([^/]+)/download$ /sounds/$1 [R=302,L]
+RewriteCond %{REQUEST_URI} !^/sounds/[^/]+/download$
+RewriteCond %{HTTP_COOKIE} !dl_v=1
+RewriteRule .* - [CO=dl_v:1:.dbelo.com:1440:/]
+</IfModule>
+
 <IfModule mod_rewrite.c>
     <IfModule mod_negotiation.c>
         Options -MultiViews -Indexes
