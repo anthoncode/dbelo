@@ -21,6 +21,17 @@ new #[Layout('layouts.admin')] #[Title('Redirects')] class extends Component {
     #[Url(as: 'q', except: '')] public string $search = '';
     #[Url(except: false)] public bool $showNoise = false;
 
+    /**
+     * Broken URLs ticked in the list, as strings — Livewire sends checkbox
+     * values that way, so the casting happens in one place.
+     *
+     * @var list<string>
+     */
+    public array $selectedMisses = [];
+
+    /** What the last bulk action did, said where it happened. */
+    public string $missNote = '';
+
     // ── Create ──
     public string $from = '';
     public string $to = '';
@@ -54,6 +65,19 @@ new #[Layout('layouts.admin')] #[Title('Redirects')] class extends Component {
     {
         if (in_array($property, ['tab', 'search', 'showNoise'], true)) {
             $this->resetPage();
+        }
+
+        /*
+         * A tick must not survive into a list it is no longer part of.
+         * Changing the tab, the filter or the page replaces every row on
+         * screen, and a selection made against the old ones would act on
+         * URLs the person can no longer see. Cleared here, and intersected
+         * again when the button is pressed, because one guard that can be
+         * walked around is not a guard.
+         */
+        if (in_array($property, ['tab', 'search', 'showNoise'], true) || str_starts_with($property, 'paginators')) {
+            $this->selectedMisses = [];
+            $this->missNote = '';
         }
     }
 
@@ -340,6 +364,71 @@ new #[Layout('layouts.admin')] #[Title('Redirects')] class extends Component {
     public function ignore(int $id): void
     {
         NotFound::whereKey($id)->update(['status' => 'ignored']);
+        $this->refresh();
+    }
+
+    /**
+     * The ids actually on screen right now.
+     *
+     * Every bulk action is intersected with this. Somebody can only consent
+     * to what they can read, so the set the button acts on and the set the
+     * table shows are the same set by construction.
+     *
+     * @return list<int>
+     */
+    #[Computed]
+    public function visibleMissIds(): array
+    {
+        return $this->misses->pluck('id')->all();
+    }
+
+    public function toggleAllMisses(): void
+    {
+        $visible = array_map('strval', $this->visibleMissIds());
+
+        // All of them already ticked makes the button an "unselect all".
+        $this->selectedMisses = array_diff($visible, $this->selectedMisses) === []
+            ? []
+            : $visible;
+
+        $this->missNote = '';
+    }
+
+    /**
+     * Ignore everything ticked and on screen.
+     *
+     * The same disposition as the per-row button beside it, not a quieter
+     * or louder one: a bulk control that means something different from the
+     * single control it mirrors is the kind of difference nobody reads
+     * until it has already happened.
+     *
+     * Ignoring is not deleting. The row leaves this list at once because
+     * the list only shows what is open, and the nightly prune removes it
+     * for good once it has been quiet for six months. Anything hitting that
+     * URL again still lands here as a hit on a row that exists.
+     */
+    public function ignoreSelected(): void
+    {
+        $ids = array_intersect(
+            array_map('intval', $this->selectedMisses),
+            $this->visibleMissIds(),
+        );
+
+        if ($ids === []) {
+            return;
+        }
+
+        $changed = NotFound::whereIn('id', $ids)
+            ->where('status', 'open')
+            ->update(['status' => 'ignored']);
+
+        $this->missNote = $changed === 1
+            ? '1 broken URL ignored.'
+            : "{$changed} broken URLs ignored.";
+
+        $this->selectedMisses = [];
+
+        unset($this->visibleMissIds);
         $this->refresh();
     }
 
@@ -829,6 +918,43 @@ new #[Layout('layouts.admin')] #[Title('Redirects')] class extends Component {
                     </div>
                 </div>
 
+                {{-- ══════ ACTING ON SEVERAL ══════
+                     Only here while something is ticked, and it names the
+                     number it will act on. A bulk control that is always
+                     present, with its count somewhere else, is how people
+                     act on a set they did not mean — so the count and the
+                     verb share one sentence.
+
+                     It says what ignoring IS, beside the button that does
+                     it: nobody reads documentation at the moment of
+                     pressing. --}}
+                @if (! $showNoise && filled($this->visibleMissIds))
+                    <div class="flex flex-wrap items-center gap-3 border-b border-hairline px-5 py-3">
+                        <button type="button" wire:click="toggleAllMisses"
+                                class="text-[0.78rem] text-paper/50 transition hover:text-paper">
+                            {{ count($selectedMisses) === count($this->visibleMissIds) ? 'Clear selection' : 'Select the '.count($this->visibleMissIds).' on this page' }}
+                        </button>
+
+                        @if (filled($selectedMisses))
+                            <span class="text-[0.78rem] text-paper/35">·</span>
+
+                            <button type="button" wire:click="ignoreSelected"
+                                    class="inline-flex items-center gap-2 rounded-full bg-raised px-3.5 py-1.5 text-[0.78rem] text-paper/60 transition duration-200 ease-dbelo hover:text-paper">
+                                <x-icon name="eye-slash" style="solid" class="text-[0.72rem]" />
+                                Ignore {{ count($selectedMisses) }}
+                            </button>
+
+                            <span class="text-[0.76rem] text-paper/40">
+                                Nothing is deleted — they leave this list, and anything still asking for them keeps being counted.
+                            </span>
+                        @endif
+
+                        @if ($missNote !== '')
+                            <span class="ml-auto text-[0.78rem] text-success">{{ $missNote }}</span>
+                        @endif
+                    </div>
+                @endif
+
                 <table class="w-full text-left">
                     <thead>
                         <tr class="border-b border-hairline text-[0.68rem] uppercase tracking-[0.13em] text-paper/30">
@@ -847,7 +973,19 @@ new #[Layout('layouts.admin')] #[Title('Redirects')] class extends Component {
                             @php $row++; @endphp
 
                             <tr wire:key="miss-{{ $miss->id }}" class="transition hover:bg-paper/[0.03]">
-                                <td class="px-5 py-3 text-[0.8rem] tabular-nums text-paper/25">{{ $row }}</td>
+                                {{-- The checkbox takes the row number's place rather than a
+                                     column of its own: on a sorted, paginated list the number
+                                     says nothing, and a new column would mean re-counting every
+                                     colspan below it. --}}
+                                <td class="px-5 py-3">
+                                    @if ($showNoise)
+                                        <span class="text-[0.8rem] tabular-nums text-paper/25">{{ $row }}</span>
+                                    @else
+                                        <input type="checkbox" value="{{ $miss->id }}" wire:model.live="selectedMisses"
+                                               aria-label="Select this broken URL"
+                                               class="size-3.5 cursor-pointer rounded border-hairline bg-raised text-brand focus:ring-1 focus:ring-brand" />
+                                    @endif
+                                </td>
 
                                 <td class="min-w-0 px-3 py-3">
                                     <div class="truncate font-mono text-[0.8rem] text-paper/70">/{{ $miss->path }}</div>
