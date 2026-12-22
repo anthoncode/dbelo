@@ -5,6 +5,7 @@ use App\Console\Commands\FetchPayPalEventsCommand;
 use App\Console\Commands\RollupStatsCommand;
 use App\Console\Commands\RunBackupCommand;
 use App\Console\Commands\SendDigestCommand;
+use App\Console\Commands\SendErrorDigestCommand;
 use App\Jobs\QueueHeartbeat;
 use App\Models\AbuseSignal;
 use App\Models\ActivityLog;
@@ -239,6 +240,34 @@ Schedule::call(function () use ($prune): void {
 })
     ->name('prune-logs')
     ->dailyAt('03:50')
+    ->withoutOverlapping();
+
+/*
+| What broke today, in one email.
+|
+| AT 08:20, NOT AT 03:00. A summary of yesterday read at breakfast is acted
+| on; one that lands at three in the morning is read at breakfast anyway,
+| after sitting under whatever else arrived overnight. The hour is chosen
+| for the person, not for the server.
+|
+| TWENTY-SIX HOURS, NOT TWENTY-FOUR. If the run is late — a missed cron, a
+| host too busy to fork — a twenty-four hour window silently drops whatever
+| fell in the gap, and the one morning that happens is not a morning anybody
+| wants a shorter email. The overlap repeats at most a couple of groups.
+|
+| In-process, like the pruning above and for the same reason: this host
+| refuses to fork a second PHP under load, and a digest that only fails on
+| busy days is a digest that fails exactly when it is needed.
+*/
+Schedule::call(function (): void {
+    try {
+        Artisan::call(SendErrorDigestCommand::class, ['--hours' => 26]);
+    } catch (Throwable $e) {
+        report($e);
+    }
+})
+    ->name('error-digest')
+    ->dailyAt('08:20')
     ->withoutOverlapping();
 
 /*

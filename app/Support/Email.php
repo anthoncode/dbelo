@@ -132,6 +132,20 @@ class Email
             'help' => 'Immediate, and the only one here with a legal clock behind it. Without this a claim is a number on a badge that nobody sees until they next open the panel.',
             'default_on' => true,
         ],
+        'alert_error_regression' => [
+            'key' => 'mail.alerts.error_regression',
+            'type' => 'bool',
+            'label' => 'An error you resolved came back',
+            'help' => 'Immediate, and rare by construction: only a group you closed yourself can regress. It means the fix did not work, which is the one thing about an error you cannot find out by looking harder at the screen.',
+            'default_on' => true,
+        ],
+        'alert_error_digest' => [
+            'key' => 'mail.alerts.error_digest',
+            'type' => 'bool',
+            'label' => 'Daily summary of new errors',
+            'help' => 'Once a day, and only on days there is something. New problems are worth a look, not an interruption — one email per error is how a person learns to filter the folder these arrive in, and then the one that mattered is filtered too.',
+            'default_on' => true,
+        ],
     ];
 
     /**
@@ -172,8 +186,8 @@ class Email
         ],
         'alerts' => [
             'label' => 'Alerts',
-            'note' => 'Sent to the admin email in Settings → General. Both are immediate: they are the two whose value is gone by tomorrow.',
-            'fields' => ['alert_backup', 'alert_claim'],
+            'note' => 'Sent to the admin email in Settings → General. The first three are immediate — their value is gone by tomorrow. The last is a daily summary, because a new error is worth a look rather than an interruption.',
+            'fields' => ['alert_backup', 'alert_claim', 'alert_error_regression', 'alert_error_digest'],
         ],
     ];
 

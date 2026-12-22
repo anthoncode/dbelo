@@ -332,7 +332,9 @@ class ErrorReporter
          * only knowable here — at the moment a new occurrence lands on a
          * group that was resolved before it.
          */
-        if ($group->exists && $group->status === 'resolved') {
+        $regressed = $group->exists && $group->status === 'resolved';
+
+        if ($regressed) {
             $group->status = 'open';
             $group->regressed_at = $now;
         }
@@ -355,6 +357,26 @@ class ErrorReporter
         $group->save();
 
         ErrorDaily::add($group->id, $delta);
+
+        /*
+         * Telling somebody their fix did not work — after the response.
+         *
+         * defer() and not a direct call, because this is the one class that
+         * must never make things worse: a mail transport that hangs would
+         * hang the request that was already failing, and it would do it at
+         * the moment the site is least able to afford it. Deferred, the
+         * visitor is gone before the socket is opened.
+         *
+         * Not the queue either. The queue is the database, and an error
+         * reporter cannot assume the database is healthy — that is the
+         * state it most exists for.
+         *
+         * Alerts::errorRegressed() swallows its own failures, so the worst
+         * case is a line in the log instead of an email.
+         */
+        if ($regressed) {
+            defer(fn () => app(Alerts::class)->errorRegressed($group));
+        }
     }
 
     /**
