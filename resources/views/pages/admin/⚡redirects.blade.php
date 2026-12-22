@@ -407,6 +407,35 @@ new #[Layout('layouts.admin')] #[Title('Redirects')] class extends Component {
      * for good once it has been quiet for six months. Anything hitting that
      * URL again still lands here as a hit on a row that exists.
      */
+    /**
+     * File every open broken URL, in one press.
+     *
+     * Ignoring is not deleting, and that is what makes a button this blunt
+     * reasonable. The rows leave the list, the nightly prune removes them
+     * much later, and anything that asks for one of those URLs again is
+     * still counted on the row that stays — so a link that really is
+     * broken and really is being followed comes back on its own, with its
+     * hits climbing.
+     *
+     * The list it clears was 1,407 rows, of which the ones worth a
+     * decision were a handful. A screen that asks for a decision on every
+     * bot guess stops being asked at all.
+     */
+    public function ignoreAllOpen(): void
+    {
+        $filed = NotFound::where('status', 'open')->update(['status' => 'ignored']);
+
+        $this->missNote = $filed === 1
+            ? '1 broken URL filed.'
+            : "{$filed} broken URLs filed. Anything still being asked for will come back on its own.";
+
+        $this->selectedMisses = [];
+
+        unset($this->visibleMissIds);
+        $this->resetPage();
+        $this->refresh();
+    }
+
     public function ignoreSelected(): void
     {
         $ids = array_intersect(
@@ -910,6 +939,15 @@ new #[Layout('layouts.admin')] #[Title('Redirects')] class extends Component {
                         {{ $showNoise ? 'Scanner probes' : 'Needs a decision' }}
                         <span class="ml-1.5 text-paper/35">{{ $this->misses->total() }}</span>
                     </h2>
+
+                    @if (! $showNoise && $this->misses->total() > 0)
+                        <button type="button" wire:click="ignoreAllOpen"
+                                wire:confirm="Ignore all {{ number_format($this->misses->total()) }} broken URLs?&#10;&#10;Nothing is deleted. Anything still being asked for comes back on its own."
+                                class="inline-flex items-center gap-2 rounded-full bg-raised px-3.5 py-1.5 text-[0.78rem] text-paper/60 transition duration-200 ease-dbelo hover:text-paper">
+                            <x-icon name="eye-slash" style="solid" class="text-[0.72rem]" />
+                            Ignore all {{ number_format($this->misses->total()) }}
+                        </button>
+                    @endif
 
                     <div class="flex items-center gap-2.5 rounded-lg bg-raised px-3 py-2">
                         <x-icon name="magnifying-glass" style="regular" class="text-[12px] text-paper/35" />

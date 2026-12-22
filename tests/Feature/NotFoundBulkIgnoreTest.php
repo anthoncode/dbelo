@@ -112,6 +112,23 @@ class NotFoundBulkIgnoreTest extends TestCase
             ->assertSet('selectedMisses', []);
     }
 
+    public function test_ignore_all_files_every_open_url_and_leaves_the_rest(): void
+    {
+        $a = $this->miss('items/something/1016');
+        $b = $this->miss('items/other/1019');
+        $probe = $this->miss('wp-login.php', 'noise');
+
+        Livewire::actingAs($this->admin())
+            ->test('pages::admin.redirects')
+            ->set('tab', 'not-found')
+            ->call('ignoreAllOpen');
+
+        $this->assertSame('ignored', $a->fresh()->status);
+        $this->assertSame('ignored', $b->fresh()->status);
+        $this->assertSame('noise', $probe->fresh()->status, 'Scanner probes are filed separately and stay that way.');
+        $this->assertSame(3, NotFound::count(), 'Filing is a status, not a delete.');
+    }
+
     public function test_the_note_says_how_many_were_actually_ignored(): void
     {
         $open = $this->miss('items/something/1016');

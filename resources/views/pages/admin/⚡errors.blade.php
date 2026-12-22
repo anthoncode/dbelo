@@ -122,6 +122,62 @@ new #[Layout('layouts.admin')] #[Title('Error logs')] class extends Component {
         unset($this->groups, $this->summary, $this->statusCounts);
     }
 
+    /**
+     * Close everything that is open, in one press.
+     *
+     * ── WHY A BUTTON LIKE THIS IS ALLOWED TO EXIST HERE ──────────────
+     *
+     * Because resolving is not deleting, and the difference is the whole
+     * argument. "Resolved" means "tell me if this happens again": a group
+     * that recurs reopens by itself, stamped, badged Came back, and now
+     * emailed. So the worst this button can do to a problem that still
+     * matters is make it announce itself the next time it occurs — which
+     * is more than it was doing sitting unread on page six.
+     *
+     * What it clears is the backlog, and a backlog nobody reads is not a
+     * record of anything. December's incident left 141 groups behind from
+     * two bugs that were fixed days earlier; every one of them was noise
+     * that made the one live problem harder to see.
+     *
+     * NOT A DELETE, AND NEVER ONE. Nothing here removes a row. The nightly
+     * prune takes resolved groups away after six months of silence, which
+     * is a different decision made by a different rule with a much longer
+     * fuse.
+     */
+    public function resolveAllOpen(): void
+    {
+        $closed = 0;
+
+        /*
+         * One at a time, through resolve(), rather than a mass UPDATE.
+         * That method is where the rules live: it records who and when,
+         * and it clears regressed_at so the NEXT regression is about this
+         * decision and not still flagged for the one before. A bulk UPDATE
+         * would set the column and skip both.
+         *
+         * Chunked by id so a long list does not load itself into memory
+         * whole, and so the ones already closed in an earlier chunk cannot
+         * shift the pages underneath the query.
+         */
+        ErrorGroup::where('status', 'open')
+            ->orderBy('id')
+            ->chunkById(200, function ($groups) use (&$closed) {
+                foreach ($groups as $group) {
+                    $group->resolve();
+                    $closed++;
+                }
+            });
+
+        $this->bulkNote = $closed === 1
+            ? '1 group resolved. It will reopen by itself if it happens again.'
+            : "{$closed} groups resolved. Any that happen again will reopen by themselves.";
+
+        $this->selected = [];
+        $this->expanded = null;
+
+        unset($this->groups, $this->summary, $this->statusCounts, $this->visibleIds);
+    }
+
     /* ─────────────────────── Acting on several ─────────────────────── */
 
     /**
@@ -284,6 +340,18 @@ new #[Layout('layouts.admin')] #[Title('Error logs')] class extends Component {
                     <span class="tabular-nums opacity-50">{{ $this->statusCounts[$key] }}</span>
                 </button>
             @endforeach
+
+            {{-- Only when there is something to clear, and it says the number
+                 it will act on. A permanent button with its count elsewhere is
+                 how somebody clears a list they had not finished reading. --}}
+            @if ($this->statusCounts['open'] > 0)
+                <button type="button" wire:click="resolveAllOpen"
+                        wire:confirm="Resolve all {{ $this->statusCounts['open'] }} open problems?&#10;&#10;Nothing is deleted. Any of them that happens again reopens on its own and emails you."
+                        class="ml-auto inline-flex items-center gap-2 rounded-full bg-success/15 px-3.5 py-1.5 text-[0.78rem] text-success transition duration-200 ease-dbelo hover:bg-success/25">
+                    <x-icon name="check-double" style="solid" class="text-[0.72rem]" />
+                    Resolve all {{ $this->statusCounts['open'] }}
+                </button>
+            @endif
         </div>
 
         {{-- ══════════════════════════════════════════════════════════
