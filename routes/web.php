@@ -15,6 +15,7 @@ use App\Http\Controllers\PassCheckoutController;
 use App\Http\Controllers\PayPalWebhookController;
 use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\SubscriptionController;
+use App\Models\Sound;
 use App\Support\Ads;
 use Illuminate\Support\Facades\Route;
 
@@ -134,6 +135,54 @@ Route::livewire('sounds/{sound}/edit', 'pages::sounds.edit')
     ->name('sounds.edit');
 
 Route::livewire('sounds/{sound}', 'pages::sounds.show')->name('sounds.show');
+
+/*
+| The addresses this catalogue had before, and still has in Google.
+|
+| dbelo used to serve /items/<slug>/<id>. Those URLs are still indexed and
+| still shown to people — Search Console records impressions on them — and
+| every one of them now lands on a 404. That is the site's own search
+| ranking being spent on an error page.
+|
+| ── WHY NOT ONE RULE IN THE REDIRECTS SCREEN ─────────────────────────────
+|
+| Because /items/* -> /sounds would send hundreds of different URLs to one
+| generic page, which Google reads as a soft 404 and declines to pass
+| anything through. It would fix the error and recover none of the ranking,
+| which was the whole point.
+|
+| ── HOW THE OLD SLUG IS FOUND ────────────────────────────────────────────
+|
+| Exactly, then by prefix. The slugs were imported from stock libraries and
+| the current ones carry the library's name on the end, so
+|
+|     /items/build-up-sounds-sound-effects/1043
+|       ->  /sounds/build-up-sounds-sound-effects-motion-array
+|
+| The id is ignored on purpose: those numbers belong to whatever system the
+| catalogue was imported from and match nothing here, so trusting them
+| would send people to the wrong sound with great confidence.
+|
+| ── THE TWO KINDS OF REDIRECT, AND WHY THEY DIFFER ───────────────────────
+|
+| A match is 301, permanent: this page moved, carry its ranking across.
+|
+| No match is 302 and goes to a search for the words in the slug. It is a
+| different page, not the same one moved, so telling Google it is permanent
+| would be a lie that consolidates two unrelated things. A person who came
+| looking for a sound still gets sounds instead of an error, which is the
+| part that matters for them.
+*/
+Route::get('items/{slug}/{id?}', function (string $slug) {
+    $sound = Sound::query()->where('status', 'published')->where('slug', $slug)->first()
+        ?? Sound::query()->where('status', 'published')->where('slug', 'like', $slug.'-%')->orderBy('slug')->first();
+
+    if ($sound) {
+        return redirect()->route('sounds.show', $sound->slug, 301);
+    }
+
+    return redirect()->route('sounds.index', ['q' => str_replace('-', ' ', $slug)], 302);
+})->where('slug', '[A-Za-z0-9\-]+')->name('legacy.items');
 
 /*
 | Contributors. The component itself checks canUpload() in mount(),
