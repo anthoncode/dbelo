@@ -13,11 +13,52 @@ use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
 use Livewire\Component;
+use Livewire\WithPagination;
 
 new #[Layout('layouts.site')] #[Title('Moderation')] class extends Component {
 
+    /*
+     * ── WHY THIS SCREEN NEEDED PAGING AT ALL ─────────────────────────────
+     *
+     * The row query ended in limit(40) with nothing to reach row 41 with.
+     * The Live tab counter said 400 and the screen showed the newest 40, so
+     * 360 published sounds could not be opened from here by any means. That
+     * is not a missing convenience: it is nine sounds in ten unreachable on
+     * the screen whose whole job is working through them.
+     */
+    use WithPagination;
+
     #[Url(except: 'pending')]
     public string $tab = 'pending';
+
+    /**
+     * Which rows of this tab to show, by what they still need.
+     *
+     * The filter comes before the search box on purpose. Clearing a queue is
+     * the job here — "show me the ones with no description" — and knowing
+     * which sound you want by name is the rarer case. The states are spelled
+     * exactly as the admin list spells them, because two vocabularies for
+     * one idea is how "No description" and "Needs text" end up meaning
+     * different things in different screens.
+     */
+    #[Url(except: 'all')]
+    public string $need = 'all';
+
+    #[Url(except: '')]
+    public string $search = '';
+
+    /**
+     * Rows typed into since they were last written to the database.
+     *
+     * Paging a screen full of textareas is where unsaved work goes to die,
+     * so nothing here is saved on your behalf and nothing is thrown away:
+     * $drafts is a public property, so an edit survives a page change
+     * whether or not it is on screen. What was missing was any way to know
+     * it was still there. This set is that, and the banner reads it.
+     *
+     * @var array<int, bool>
+     */
+    public array $touched = [];
 
     /** Per-row edits, keyed by sound id. Moderating usually means fixing a
      *  sloppy title or a missing category, not just saying yes or no. */
@@ -82,6 +123,13 @@ new #[Layout('layouts.site')] #[Title('Moderation')] class extends Component {
     {
         if (str_starts_with($property, 'drafts.')) {
             $this->savedRow = null;
+
+            // drafts.<id>.<field> — the id is the second segment.
+            $id = (int) (explode('.', $property)[1] ?? 0);
+
+            if ($id > 0) {
+                $this->touched[$id] = true;
+            }
         }
     }
 
@@ -111,12 +159,57 @@ new #[Layout('layouts.site')] #[Title('Moderation')] class extends Component {
 
     public function updatedTab(): void
     {
+        $this->resetPage();
         $this->rejecting = null;
         $this->selected = [];
         $this->savedRow = null;
 
         // The counts are per tab, so switching tab invalidates all of them.
-        unset($this->sounds, $this->suggestedCount, $this->untaggedCount, $this->unsuggestedCount);
+        unset($this->sounds, $this->suggestedCount, $this->untaggedCount, $this->unsuggestedCount, $this->needCounts);
+
+        $this->fillDrafts();
+    }
+
+    /**
+     * Narrowing the list is the same event as switching tab, minus the
+     * per-tab counts: those describe the tab, not the slice on screen.
+     */
+    public function updatedNeed(): void
+    {
+        $this->narrowed();
+    }
+
+    public function updatedSearch(): void
+    {
+        $this->narrowed();
+    }
+
+    /** Back to the whole tab, both narrowings at once. */
+    public function clearFilters(): void
+    {
+        $this->search = '';
+        $this->need = 'all';
+
+        $this->narrowed();
+    }
+
+    protected function narrowed(): void
+    {
+        $this->resetPage();
+
+        /*
+         * The selection is cleared rather than kept.
+         *
+         * The batch buttons act on $selected, and a row ticked under one
+         * filter is invisible under the next — so keeping it means a button
+         * reading "Accept 12" while four rows are on screen. The errors
+         * screen learned this the expensive way: there, selection survived a
+         * filter change and the count described rows nobody could see.
+         */
+        $this->selected = [];
+        $this->savedRow = null;
+
+        unset($this->sounds);
 
         $this->fillDrafts();
     }
@@ -342,6 +435,17 @@ new #[Layout('layouts.site')] #[Title('Moderation')] class extends Component {
         // so the same list typed here and in the sound editor produces the
         // same tags. One definition, two surfaces.
         $sound->tags()->sync(Tag::idsFromList($draft['tags'] ?? null, Tag::MAX_PER_SOUND));
+
+        /*
+         * The row is no longer unsaved, and this is the one place that can
+         * say so.
+         *
+         * Cleared here rather than in saveRow() because four routes write a
+         * row — the row's own Save, Approve, the batch accept and
+         * saveTouched() — and a flag cleared in three of them is a banner
+         * that cries wolf about work that is already stored.
+         */
+        unset($this->touched[$sound->id]);
     }
 
     #[Computed]
@@ -360,26 +464,122 @@ new #[Layout('layouts.site')] #[Title('Moderation')] class extends Component {
         $this->refreshList("“{$sound->title}” is back in the queue.");
     }
 
+    /** How many rows a page of this screen holds. */
+    public const PER_PAGE = 25;
+
+    /**
+     * Narrow a query to one content state.
+     *
+     * Written against the query rather than against a loaded collection so
+     * the counts can be read without pulling 400 rows, and so the filter
+     * means the same thing on page 1 and page 9.
+     */
+    protected function applyNeed($query, string $need)
+    {
+        return match ($need) {
+            // Empty string and NULL both read as "no description" to a
+            // person, and writeDraft() can produce either over time.
+            'no-description' => $query->where(fn ($q) => $q->whereNull('description')->orWhere('description', '')),
+            'few-tags' => $query->has('tags', '<', AutoTags::MINIMUM),
+            'suggested' => $query->whereNotNull('ai_suggestions'),
+            'never-asked' => $query->whereNull('ai_suggested_at'),
+            default => $query,
+        };
+    }
+
     #[Computed]
     public function sounds()
     {
-        // The failed tab is not a status: it is any sound carrying an error,
-        // whatever state it ended up in.
-        if ($this->tab === 'failed') {
-            return Sound::query()
-                ->whereNotNull('processing_error')
-                ->with(['files', 'category', 'user', 'tags'])
-                ->latest('created_at')
-                ->limit(40)
-                ->get();
+        $query = $this->applyNeed($this->tabQuery(), $this->need);
+
+        if (trim($this->search) !== '') {
+            $term = '%'.trim($this->search).'%';
+
+            /*
+             * whereLike, not a hand-written LIKE.
+             *
+             * This screen is tested on SQLite and runs on MySQL, and the two
+             * do not agree about case. whereLike states the intent and lets
+             * the driver spell it — the same lesson the 404 upsert taught
+             * when values(referrer) turned out to be MySQL-only and the
+             * first test that called it died on SQLite.
+             */
+            $query->where(fn ($q) => $q->whereLike('title', $term)->orWhereLike('slug', $term));
         }
 
-        return Sound::query()
-            ->where('status', $this->tab)
+        return $query
             ->with(['files', 'category', 'user', 'tags'])
             ->latest('created_at')
-            ->limit(40)
-            ->get();
+            ->paginate(self::PER_PAGE);
+    }
+
+    /**
+     * How many rows each filter would show, for the current tab.
+     *
+     * On the label, before it is pressed. A filter that only reveals its
+     * emptiness after you choose it makes you click through four of them to
+     * find the one with work in it.
+     *
+     * @return array<string, int>
+     */
+    #[Computed]
+    public function needCounts(): array
+    {
+        $counts = [];
+
+        foreach (['all', 'no-description', 'few-tags', 'suggested', 'never-asked'] as $need) {
+            $counts[$need] = $this->applyNeed($this->tabQuery(), $need)->count();
+        }
+
+        return $counts;
+    }
+
+    /** Rows typed into and not yet written, whether or not they are on screen. */
+    #[Computed]
+    public function dirtyCount(): int
+    {
+        return count(array_filter($this->touched));
+    }
+
+    /**
+     * Write every row that has been typed into, including the ones that
+     * paging has taken off screen.
+     *
+     * The status is untouched, exactly as saveRow() leaves it: this writes
+     * fields, and publishing stays its own decision.
+     */
+    public function saveTouched(): void
+    {
+        $ids = array_keys(array_filter($this->touched));
+
+        if ($ids === []) {
+            return;
+        }
+
+        foreach (Sound::whereIn('id', $ids)->get() as $sound) {
+            $this->writeDraft($sound);
+        }
+
+        $this->refreshList(count($ids) === 1
+            ? 'Saved the row you had edited.'
+            : 'Saved '.count($ids).' edited rows, including the ones off screen.');
+    }
+
+    /**
+     * Forget the unsaved edits.
+     *
+     * Deliberately explicit, and never reached by paging or filtering: the
+     * only way to lose typed text here is to press this.
+     */
+    public function discardTouched(): void
+    {
+        foreach (array_keys(array_filter($this->touched)) as $id) {
+            unset($this->drafts[$id]);
+        }
+
+        $this->touched = [];
+
+        $this->refreshList('Discarded the unsaved edits.');
     }
 
     /** How many rows on screen have a suggestion nobody has dealt with. */
@@ -721,6 +921,78 @@ new #[Layout('layouts.site')] #[Title('Moderation')] class extends Component {
                 </button>
             @endforeach
         </div>
+
+        {{-- ══════════════════════════════════════════════════════════════
+             WHAT THESE ROWS STILL NEED
+
+             The count rides on the label, before it is pressed. A filter
+             that only reveals its emptiness once you choose it makes you
+             click through all five to find the one with work in it.
+             ══════════════════════════════════════════════════════════════ --}}
+        <div class="mb-6 flex flex-wrap items-center gap-2">
+            @foreach ([
+                'all' => 'All',
+                'no-description' => 'No description',
+                'few-tags' => 'Few tags',
+                'suggested' => 'Suggestion to review',
+                'never-asked' => 'Never sent to the AI',
+            ] as $key => $label)
+                <button wire:click="$set('need', '{{ $key }}')"
+                        class="flex items-center gap-2 rounded-full px-4 py-2 text-[0.8rem] transition duration-300 ease-dbelo hover:-translate-y-0.5
+                               {{ $need === $key ? 'bg-brand/15 text-brand' : 'bg-surface text-ink/55 dark:bg-surface-dark dark:text-paper/55' }}">
+                    {{ $label }}
+                    <span class="rounded-full px-2 py-0.5 text-[0.7rem] {{ $need === $key ? 'bg-brand/15' : 'bg-ink/[0.06] dark:bg-paper/10' }}">
+                        {{ $this->needCounts[$key] ?? 0 }}
+                    </span>
+                </button>
+            @endforeach
+
+            <label class="ms-auto flex items-center gap-2 rounded-full bg-surface px-4 py-2 shadow-soft-sm dark:bg-surface-dark">
+                <x-icon name="magnifying-glass" style="solid" class="text-[0.75rem] text-ink/40 dark:text-paper/40" />
+                <input wire:model.live.debounce.400ms="search"
+                       type="search"
+                       placeholder="Find by name"
+                       class="w-44 border-0 bg-transparent p-0 text-[0.85rem] placeholder:text-ink/35 focus:ring-0 dark:placeholder:text-paper/35" />
+            </label>
+        </div>
+
+        {{-- ══════════════════════════════════════════════════════════════
+             EDITS NOT YET WRITTEN
+
+             $drafts is a public property, so typed text survives a page
+             change whether or not the row is still on screen. What was
+             missing was any way to know it was still there — paging away
+             from a textarea looked exactly like losing it.
+
+             Nothing is saved for you and nothing is discarded for you. Both
+             are buttons, because a screen that saves half-written
+             descriptions by itself is how a half-written description goes
+             live.
+             ══════════════════════════════════════════════════════════════ --}}
+        @if ($this->dirtyCount > 0)
+            <div class="mb-6 flex flex-wrap items-center gap-4 rounded-card bg-surface p-5 shadow-soft-md dark:bg-surface-dark">
+                <span class="grid size-9 shrink-0 place-items-center rounded-[12px] bg-warning/10 text-warning">
+                    <x-icon name="pen-line" style="solid" class="text-sm" />
+                </span>
+
+                <p class="min-w-0 flex-1 text-[0.95rem]">
+                    {{ $this->dirtyCount === 1 ? '1 row has' : $this->dirtyCount.' rows have' }}
+                    changes you have not saved{{ $this->dirtyCount === 1 ? '' : ', some of them off this page' }}.
+                </p>
+
+                <div class="flex items-center gap-2">
+                    <button wire:click="saveTouched"
+                            class="rounded-full bg-ink px-5 py-2 text-[0.8rem] text-paper transition duration-300 ease-dbelo hover:-translate-y-0.5 dark:bg-brand">
+                        Save {{ $this->dirtyCount === 1 ? 'it' : 'them all' }}
+                    </button>
+                    <button wire:click="discardTouched"
+                            wire:confirm="Throw away the text you typed? This cannot be undone."
+                            class="rounded-full px-4 py-2 text-[0.8rem] text-danger transition duration-300 ease-dbelo hover:-translate-y-0.5">
+                        Discard
+                    </button>
+                </div>
+            </div>
+        @endif
 
         {{-- ══════════════════════════════════════════════════════════════
              THE BATCH BAR
@@ -1224,11 +1496,34 @@ new #[Layout('layouts.site')] #[Title('Moderation')] class extends Component {
             @empty
                 <div class="rounded-card bg-surface py-20 text-center shadow-soft-md dark:bg-surface-dark">
                     <p class="text-lg">Nothing here</p>
+
+                    {{-- An empty list says which of the three things emptied
+                         it. "Nothing here" under an active search reads as a
+                         broken screen, and the fix is one sentence. --}}
                     <p class="micro mt-2">
-                        {{ $tab === 'pending' ? 'The review queue is empty' : 'No sounds with this status' }}
+                        @if (trim($search) !== '')
+                            Nothing in this tab matches “{{ trim($search) }}”
+                        @elseif ($need !== 'all')
+                            Nothing in this tab needs that
+                        @else
+                            {{ $tab === 'pending' ? 'The review queue is empty' : 'No sounds with this status' }}
+                        @endif
                     </p>
+
+                    @if (trim($search) !== '' || $need !== 'all')
+                        <button wire:click="clearFilters"
+                                class="micro mt-4 underline underline-offset-2">
+                            Show everything in this tab
+                        </button>
+                    @endif
                 </div>
             @endforelse
         </div>
+
+        @if ($this->sounds->hasPages())
+            <div class="mt-8">
+                {{ $this->sounds->onEachSide(1)->links() }}
+            </div>
+        @endif
     </div>
 </div>
