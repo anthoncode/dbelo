@@ -2,13 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\ActivityLog;
-use App\Models\User;
+use App\Actions\ResolveGoogleAccount;
 use App\Support\Security;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\SocialiteServiceProvider;
 use Throwable;
@@ -70,7 +67,11 @@ class GoogleAuthController extends Controller
                 ->withErrors(['email' => 'That Google account has no confirmed email address, so it cannot be used to sign in here.']);
         }
 
-        $user = $this->resolve($google);
+        $user = app(ResolveGoogleAccount::class)->forProfile(
+            googleId: (string) $google->getId(),
+            email: (string) $google->getEmail(),
+            name: $google->getName() ?: null,
+        );
 
         /*
          * No suspension check here on purpose. EnsureAccountIsActive runs on
@@ -105,69 +106,6 @@ class GoogleAuthController extends Controller
         return redirect()->intended(
             $user->isAdmin() ? route('admin.dashboard') : route('library'),
         );
-    }
-
-    /**
-     * The account this Google identity belongs to, creating it if new.
-     */
-    private function resolve($google): User
-    {
-        // Signed in here before with this same Google account.
-        $user = User::where('oauth_provider', 'google')
-            ->where('oauth_id', $google->getId())
-            ->first();
-
-        if ($user) {
-            return $user;
-        }
-
-        $user = User::where('email', $google->getEmail())->first();
-
-        if ($user) {
-            // An existing password account, now also reachable through
-            // Google. The password keeps working: taking it away would lock
-            // them out of every device where they use it.
-            $user->forceFill([
-                'oauth_provider' => 'google',
-                'oauth_id' => $google->getId(),
-                'email_verified_at' => $user->email_verified_at ?? now(),
-            ])->save();
-
-            ActivityLog::record('user.oauth.linked', $user, 'Google account linked', ['provider' => 'google']);
-
-            return $user;
-        }
-
-        /*
-         * A brand new account.
-         *
-         * The password is random and nobody knows it, INCLUDING the user —
-         * on purpose, and in preference to making the column nullable. A
-         * null password means every Hash::check in the framework is one day
-         * going to be handed a null, and PHP 8.4 deprecates that; a random
-         * one is simply a password that will never be guessed. If they ever
-         * want one, "Forgot your password?" sends it to the same Google
-         * address they just proved they own, and the normal flow does the
-         * rest.
-         *
-         * NOT ADDED TO THE NEWSLETTER, unlike the registration form. That
-         * form carries a ticked box and records the exact wording shown, so
-         * consent can be proven. Here there is no box and no wording — so
-         * there is no consent, and adding them anyway would be the kind of
-         * thing this project has been careful not to do.
-         */
-        $user = User::create([
-            'name' => $google->getName() ?: Str::before($google->getEmail(), '@'),
-            'email' => $google->getEmail(),
-            'password' => Hash::make(Str::random(64)),
-            'email_verified_at' => now(),
-            'oauth_provider' => 'google',
-            'oauth_id' => $google->getId(),
-        ]);
-
-        ActivityLog::record('user.oauth.registered', $user, 'Account created with Google', ['provider' => 'google']);
-
-        return $user;
     }
 
     /**

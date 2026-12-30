@@ -56,3 +56,13 @@ yarn-error.log
 # con otro nombre, que es exactamente como entró un secreto al repositorio.
 /env.*
 !/env.*.example
+
+# Los error_log que PHP escribe en el servidor.
+#
+# No son ediciones: PHP los crea solo, en la raíz y en public/, y vuelven a
+# aparecer en cuanto algo emite un aviso de arranque. Sin esto, cada deploy
+# avisaba «The working tree here is NOT clean» por dos archivos generados —
+# y ese aviso existe para decirte que alguien editó el servidor a mano, así
+# que un aviso que siempre está encendido es un aviso apagado.
+error_log
+public/error_log

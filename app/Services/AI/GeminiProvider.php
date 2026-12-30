@@ -57,7 +57,22 @@ class GeminiProvider implements AiProvider
         return $this->key() !== null;
     }
 
-    public function complete(string $system, string $user, array $schema): array
+    public function supportsAudio(): bool
+    {
+        return true;
+    }
+
+    /**
+     * @param  array<string, mixed>  $schema
+     * @param  array{mime: string, data: string}|null  $audio  The recording
+     *                                                         itself, base64
+     *                                                         in `data`. Null
+     *                                                         means the model
+     *                                                         is working from
+     *                                                         the filename.
+     * @return array<string, mixed>
+     */
+    public function complete(string $system, string $user, array $schema, ?array $audio = null): array
     {
         if (! $this->isConfigured()) {
             throw AiException::notConfigured($this->name());
@@ -75,7 +90,7 @@ class GeminiProvider implements AiProvider
                     // constraints are not competing for attention with the
                     // facts about the sound.
                     'systemInstruction' => ['parts' => [['text' => $system]]],
-                    'contents' => [['role' => 'user', 'parts' => [['text' => $user]]]],
+                    'contents' => [['role' => 'user', 'parts' => $this->parts($user, $audio)]],
                     'generationConfig' => [
                         'responseMimeType' => 'application/json',
                         'responseSchema' => $this->toGeminiSchema($schema),
@@ -146,5 +161,40 @@ class GeminiProvider implements AiProvider
         }
 
         return $out;
+    }
+
+    /**
+     * The user turn: the recording first, then the facts about it.
+     *
+     * ── WHY THE AUDIO COMES FIRST ────────────────────────────────────────
+     *
+     * It is the thing being described. Put the text first and the model has
+     * already formed an answer from the filename by the time it reaches the
+     * sound, and then listens for confirmation of what it has decided —
+     * which is how a file named "thunder" gets described as thunder whatever
+     * is actually on it.
+     *
+     * inline_data, not the Files API. These are previews: a second or two of
+     * MP3, a few tens of kilobytes. The Files API exists for recordings too
+     * large to post, and it costs an upload, a handle to track and a
+     * lifetime to expire — three moving parts to save nothing at this size.
+     *
+     * @param  array{mime: string, data: string}|null  $audio  data is base64
+     * @return array<int, array<string, mixed>>
+     */
+    private function parts(string $user, ?array $audio): array
+    {
+        $parts = [];
+
+        if ($audio !== null) {
+            $parts[] = ['inline_data' => [
+                'mime_type' => $audio['mime'],
+                'data' => $audio['data'],
+            ]];
+        }
+
+        $parts[] = ['text' => $user];
+
+        return $parts;
     }
 }

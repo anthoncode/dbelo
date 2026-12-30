@@ -7,6 +7,7 @@ use App\Http\Controllers\DownloadController;
 use App\Http\Controllers\DownloadLimitController;
 use App\Http\Controllers\FeedController;
 use App\Http\Controllers\GoogleAuthController;
+use App\Http\Controllers\GoogleOneTapController;
 use App\Http\Controllers\ImpersonationController;
 use App\Http\Controllers\LegalController;
 use App\Http\Controllers\OneClickUnsubscribeController;
@@ -570,6 +571,26 @@ Route::middleware('guest')->group(function () {
 
     Route::get('auth/google/callback', [GoogleAuthController::class, 'callback'])
         ->name('auth.google.callback');
+
+    /*
+    | One Tap finishes here.
+    |
+    | A POST from our own page, not from Google: the prompt hands the
+    | credential to a JavaScript callback and the page sends it on with the
+    | ordinary CSRF token, through the ordinary middleware. Google's
+    | documented server flow would post here directly from
+    | accounts.google.com, which would mean exempting this route from CSRF
+    | and exempting a cookie from encryption — three protections off and one
+    | hand-rolled, to save a redirect nobody sees.
+    |
+    | Throttled because it is an unauthenticated endpoint that does public-key
+    | work and can reach out to Google for its keys. Verification is cheap
+    | and the cache is warm, but an open door that does cryptography on
+    | request should still have a limit on it.
+    */
+    Route::post('auth/google/one-tap', GoogleOneTapController::class)
+        ->middleware('throttle:20,1')
+        ->name('auth.google.one-tap');
 });
 
 Route::livewire('admin/redirects', 'pages::admin.redirects')

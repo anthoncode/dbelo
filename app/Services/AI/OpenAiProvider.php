@@ -48,7 +48,29 @@ class OpenAiProvider implements AiProvider
         return $this->key() !== null;
     }
 
-    public function complete(string $system, string $user, array $schema): array
+    /**
+     * Not yet. OpenAI can take audio, but through a different shape of
+     * request and a different set of models, and claiming it here before
+     * that is written would hand this provider the heard-it prompt with no
+     * recording attached — a model asked to describe what it heard, having
+     * heard nothing, invents fluently.
+     */
+    public function supportsAudio(): bool
+    {
+        return false;
+    }
+
+    /**
+     * @param  array<string, mixed>  $schema
+     * @param  array{mime: string, data: string}|null  $audio  The recording
+     *                                                         itself, base64
+     *                                                         in `data`. Null
+     *                                                         means the model
+     *                                                         is working from
+     *                                                         the filename.
+     * @return array<string, mixed>
+     */
+    public function complete(string $system, string $user, array $schema, ?array $audio = null): array
     {
         if (! $this->isConfigured()) {
             throw AiException::notConfigured($this->name());

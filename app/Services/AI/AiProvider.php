@@ -33,11 +33,36 @@ interface AiProvider
      * @param  string  $system  How to behave. Constraints live here.
      * @param  string  $user  The facts about this one sound.
      * @param  array  $schema  JSON Schema the answer must satisfy.
+     * @param  array{mime: string, data: string}|null  $audio  The recording
+     *                                                         itself, base64
+     *                                                         in `data`. Null
+     *                                                         means the model
+     *                                                         is working from
+     *                                                         the filename.
      * @return array The decoded answer, already matching the schema.
      *
      * @throws AiException
      */
-    public function complete(string $system, string $user, array $schema): array;
+    public function complete(string $system, string $user, array $schema, ?array $audio = null): array;
+
+    /**
+     * Can this provider be given the recording itself?
+     *
+     * ── WHY THIS IS A QUESTION AND NOT AN ASSUMPTION ─────────────────────
+     *
+     * Everything the suggester writes rests on what the model was given. A
+     * model that has read a filename may not state a fact the filename does
+     * not claim, because anything else is invention dressed as description;
+     * a model that has HEARD the sound may describe what it heard, and must,
+     * or the catalogue stays a list of guesses about its own contents.
+     *
+     * Those are two different prompts with two different honesty rules and
+     * two different lengths. Which one is fair depends entirely on this
+     * answer, so it is asked rather than assumed — a provider that quietly
+     * ignored the audio would get the heard-it prompt and invent freely,
+     * which is the worst outcome available and the hardest to notice.
+     */
+    public function supportsAudio(): bool;
 
     /** Both halves of the credentials present. Says nothing about whether they work. */
     public function isConfigured(): bool;

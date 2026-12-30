@@ -114,6 +114,12 @@ class Security
             'label' => 'Client secret',
             'help' => 'Encrypted in the database and never sent back to this screen.',
         ],
+        'google_one_tap' => [
+            'key' => 'security.google.one_tap',
+            'type' => 'bool',
+            'label' => 'Show the One Tap prompt',
+            'help' => 'Offers signed-out visitors their Google account in a small panel, on every page. It loads a script from Google for everyone who is not signed in, so it is off until you decide otherwise — and this is the switch that turns it off again without touching the sign-in button.',
+        ],
 
         /* ═══════════════════════════ Accounts ═══════════════════════════ */
 
@@ -139,7 +145,7 @@ class Security
         'google' => [
             'label' => 'Sign in with Google',
             'note' => 'One less password for the visitor, and one less password for you to protect.',
-            'fields' => ['google_on', 'google_client_id', 'google_client_secret'],
+            'fields' => ['google_on', 'google_client_id', 'google_client_secret', 'google_one_tap'],
         ],
         'accounts' => [
             'label' => 'Accounts',
@@ -162,6 +168,24 @@ class Security
         return self::flag('google_on')
             && filled(self::text('google_client_id'))
             && self::hasSecret('google_client_secret');
+    }
+
+    /**
+     * Should the One Tap prompt be put on the page?
+     *
+     * Built on googleReady() rather than beside it. One Tap finishes in the
+     * same place the button does, so a prompt offered while the credentials
+     * are missing is a prompt that fails after the visitor has already said
+     * yes — which is worse than no prompt, because they blame the site.
+     *
+     * Its own switch on top, because this one is not a button on two pages:
+     * it is a script from Google on every page a signed-out visitor loads,
+     * and that is a decision somebody should be able to reverse in one
+     * click without also removing the ability to sign in with Google.
+     */
+    public static function oneTapReady(): bool
+    {
+        return self::googleReady() && self::flag('google_one_tap');
     }
 
     /**

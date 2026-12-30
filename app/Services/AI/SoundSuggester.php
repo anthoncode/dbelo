@@ -5,9 +5,12 @@ namespace App\Services\AI;
 use App\Models\Category;
 use App\Models\Sound;
 use App\Support\AutoTags;
+use App\Support\ObjectStorage;
 use App\Support\Suggestions;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * Turns what dbelo already knows about a sound into tags, a category and a
@@ -95,6 +98,58 @@ class SoundSuggester
      */
     private const DESCRIPTION_FLOOR = 180;
 
+    /**
+     * The same three numbers, for a model that has heard the recording.
+     *
+     * ── WHY HEARING IT CHANGES THE LENGTH AND NOT JUST THE PROMPT ────────
+     *
+     * The 200–320 pair is not a style choice. It is the most a model can
+     * honestly say about a file it has not heard: a filename and a duration
+     * carry about three sentences of truth, and the prompt spends its
+     * longest rules keeping the model inside that budget — never invent a
+     * place, an instrument, a technique.
+     *
+     * Hand it the audio and the budget is a different size. What a sound
+     * actually does over two seconds — where it peaks, what the tail does,
+     * whether there is room on it, what sits underneath — is real
+     * information the old prompt had to forbid, because asking for it was
+     * asking for fiction.
+     *
+     * So this is not "the same description, longer". It is the description
+     * that could not be written before, and holding it to 320 characters
+     * would throw away the part worth having.
+     *
+     * Still not unbounded. A page is read by a person who came for a two
+     * second sound, and five sentences is where a paragraph stops being
+     * read and becomes something to scroll past.
+     */
+    private const HEARD_MIN = 420;
+
+    private const HEARD_MAX = 700;
+
+    private const HEARD_FLOOR = 380;
+
+    /**
+     * The largest preview worth posting inline.
+     *
+     * Previews run to a few tens of kilobytes, so this is not a budget: it
+     * is a stop on the pathological case — a file that is not what the
+     * database thinks it is, posted to Google at whatever size it happens to
+     * be. Over this, the sound is described from its filename as before
+     * rather than not described at all.
+     */
+    private const MAX_AUDIO_BYTES = 4_194_304;
+
+    /**
+     * Did the model that answered actually hear the recording?
+     *
+     * Set per call, read by the prompt and by the length checks, so the
+     * three cannot disagree. A prompt that says "describe what you heard"
+     * paired with a floor written for a filename is how a four-word answer
+     * gets stored as a paragraph.
+     */
+    private bool $heard = false;
+
     /*
      * How many tags a MODEL may propose: AutoTags::MAX_AUTOMATIC.
      *
@@ -137,10 +192,14 @@ class SoundSuggester
     {
         $categories = $this->categoryList();
 
+        $audio = $this->audioFor($sound);
+        $this->heard = $audio !== null;
+
         $answer = $this->provider()->complete(
             $this->system($categories),
             $this->facts($sound),
             $this->schema(),
+            $audio,
         );
 
         return [
@@ -155,28 +214,223 @@ class SoundSuggester
         ];
     }
 
+    /**
+     * The preview, as bytes the provider can be handed — or null, which
+     * means the sound gets described from its filename exactly as before.
+     *
+     * ── EVERY WAY THIS RETURNS NULL IS A WAY IT STAYS CORRECT ────────────
+     *
+     * No provider support, no preview row, a disk that cannot be built, a
+     * file that has gone, a read that throws, a size that is not what a
+     * preview should be. None of those is an error worth failing a
+     * suggestion over: the filename path still works, and it is what every
+     * description in the catalogue was written from until now.
+     *
+     * What would be an error is sending nothing and asking for the heard-it
+     * prompt anyway, and that cannot happen here — for() sets \$heard from
+     * this return value, not from the provider's capability.
+     *
+     * @return array{mime: string, data: string}|null
+     */
+    private function audioFor(Sound $sound): ?array
+    {
+        if (! $this->provider()->supportsAudio()) {
+            return null;
+        }
+
+        $preview = $sound->preview();
+
+        if (! $preview) {
+            return null;
+        }
+
+        try {
+            if (! ObjectStorage::isUsable($preview->disk)) {
+                return null;
+            }
+
+            $bytes = Storage::disk($preview->disk)->get($preview->path);
+        } catch (Throwable $e) {
+            // Worth knowing about — a preview that cannot be read is a
+            // player with no source too — but not worth failing over.
+            report($e);
+
+            return null;
+        }
+
+        if (! is_string($bytes) || $bytes === '' || strlen($bytes) > self::MAX_AUDIO_BYTES) {
+            return null;
+        }
+
+        return [
+            'mime' => $this->mimeFor($preview->path),
+            'data' => base64_encode($bytes),
+        ];
+    }
+
+    /**
+     * Previews are MP3, and have been since the converter was written. The
+     * extension is still read rather than assumed, because the day that
+     * changes the symptom would be a model politely describing silence.
+     */
+    private function mimeFor(string $path): string
+    {
+        return match (strtolower(pathinfo($path, PATHINFO_EXTENSION))) {
+            'wav' => 'audio/wav',
+            'ogg' => 'audio/ogg',
+            'flac' => 'audio/flac',
+            'm4a', 'aac' => 'audio/mp4',
+            default => 'audio/mpeg',
+        };
+    }
+
+    /* ═══════════════════ How long the description may be ═══════════════════
+     *
+     * Read through these three rather than the constants, everywhere. The
+     * prompt asks for one pair and cleanDescription enforces another, and
+     * the only thing keeping those two honest is that both read the same
+     * three methods.
+     */
+
+    private function descriptionMin(): int
+    {
+        return $this->heard ? self::HEARD_MIN : self::DESCRIPTION_MIN;
+    }
+
+    private function descriptionMax(): int
+    {
+        return $this->heard ? self::HEARD_MAX : self::DESCRIPTION_MAX;
+    }
+
+    private function descriptionFloor(): int
+    {
+        return $this->heard ? self::HEARD_FLOOR : self::DESCRIPTION_FLOOR;
+    }
+
     /* ═══════════════════════════ The prompt ═══════════════════════════ */
 
     private function system(array $categories): string
     {
         $slugs = implode(', ', array_keys($categories));
-        $max = self::DESCRIPTION_MAX;
-        $min = self::DESCRIPTION_MIN;
+        $max = $this->descriptionMax();
+        $min = $this->descriptionMin();
+
+        /*
+         * The opening and the first two rules are the whole honesty policy,
+         * and they invert depending on whether the recording was attached.
+         *
+         * Unheard, the rule is "claim nothing the filename does not" —
+         * anything else is invention. Heard, that same rule would be a gag:
+         * it would forbid the model from reporting what is plainly on the
+         * audio, and leave the catalogue describing its own contents from
+         * their file names while holding the files in its hand.
+         *
+         * So they swap together, here, in one place. Separating them is how
+         * a prompt ends up telling a model it has heard nothing and then
+         * asking it what the tail sounds like.
+         */
+        $opening = $this->heard
+            ? <<<'HEARD'
+            You label sound effects for a stock audio library. You are given a
+            RECORDING, its original filename and its duration. LISTEN TO THE
+            RECORDING FIRST. It is the subject; the filename is a hint about
+            it, and where the two disagree, the audio is right.
+
+            HARD RULES, in order of importance:
+
+            1. Describe what you actually hear. Its shape over time, where it
+               peaks, what the tail does, whether there is room around it or
+               it is dry, what sits underneath. This is the whole reason you
+               were given the file.
+               You still may not invent what the audio cannot tell you: not
+               the place it was recorded, not the make of an instrument, not
+               the story around it. "A dull knock with a short tail" is
+               heard; "a heavy oak door in an abandoned mansion" is not, and
+               no amount of listening makes it so.
+            2. WHERE THE FILENAME AND THE AUDIO DISAGREE, SAY WHAT YOU HEARD.
+               A file named "thunder" that holds a door slam is a door slam.
+               Describe the door, and choose the category from the sound, not
+               from the name.
+            HEARD
+            : <<<'UNHEARD'
+            You label sound effects for a stock audio library. You are given the
+            ORIGINAL FILENAME of a recording and its duration. You have not heard
+            the audio.
+
+            HARD RULES, in order of importance:
+
+            1. Never state a fact the filename does not already claim. Do not
+               invent a location, a crowd size, a weather condition, an
+               instrument, a story or a recording technique. If the filename says
+               "door close", the sound is a door closing — not "a heavy oak door
+               in an abandoned mansion".
+            2. The duration given is the truth. A four second file cannot contain
+               a long build-up, and a ten minute one is not a quick hit.
+            UNHEARD;
+
+        $shape = $this->heard
+            ? <<<HEARD
+            WRITE FOUR OR FIVE SENTENCES. Each has a different job, and a
+                   sentence that does another sentence's job is wasted:
+
+                     FIRST  — WHAT the sound is and how it sounds. Its
+                              character: sharp, dull, warm, tense, hollow.
+                     SECOND — WHAT IT DOES OVER ITS LENGTH. The attack, the
+                              body, the tail. This sentence exists only
+                              because you heard it, and it is the one a
+                              filename could never have produced.
+                     THIRD  — WHERE it gets used. The kind of scene, project
+                              or moment an editor reaches for it in.
+                     FOURTH — HOW IT SITS in a mix: close or distant, dry or
+                              with room on it, clean or noisy, whether it
+                              loops without a seam, whether it leaves space
+                              underneath for dialogue.
+                     FIFTH  — optional, and only if you have something true
+                              left to say. Four honest sentences beat five
+                              with padding in the last one.
+
+                   Four or five sentences land between {$min} and {$max}
+                   characters on their own. Do not count characters — count
+                   sentences.
+            HEARD
+            : <<<UNHEARD
+            WRITE EXACTLY THREE SENTENCES. Each one has a different job, and
+                   a sentence that does another sentence's job is a wasted
+                   sentence:
+
+                     FIRST  — WHAT the sound is and how it sounds. Its
+                              character: sharp, dull, warm, tense, hollow,
+                              bright.
+                     SECOND — WHERE it gets used. The kind of scene, project
+                              or moment an editor would reach for it in.
+                     THIRD  — ONE PRACTICAL FACT about the recording itself,
+                              taken from what you were given: whether it
+                              loops cleanly, whether it is a short hit or a
+                              long bed, whether it sits close or far,
+                              whether it is clean or has room on it. Not a
+                              repetition of the first sentence in other
+                              words.
+
+                   Three sentences doing three jobs land between {$min} and
+                   {$max} characters on their own. Do not count characters —
+                   count sentences, and check there are three before you
+                   answer.
+            UNHEARD;
+
+        $sourcing = $this->heard
+            ? 'Everything you write must be in the audio or in the facts you were given. Listening is permission to describe the sound, not permission to describe its surroundings.'
+            : <<<'UNHEARD'
+            Everything in the third sentence must come from the facts you
+                   were given or from what the filename plainly implies.
+                   "Close-miked and dry" is fair for a clean interior
+                   recording; "recorded in a 19th century farmhouse" is not.
+                   When you have nothing practical to say, say something true
+                   about its shape — a single hit, a slow swell, an even bed —
+                   rather than inventing.
+            UNHEARD;
 
         return <<<PROMPT
-        You label sound effects for a stock audio library. You are given the
-        ORIGINAL FILENAME of a recording and its duration. You have not heard
-        the audio.
-
-        HARD RULES, in order of importance:
-
-        1. Never state a fact the filename does not already claim. Do not
-           invent a location, a crowd size, a weather condition, an
-           instrument, a story or a recording technique. If the filename says
-           "door close", the sound is a door closing — not "a heavy oak door
-           in an abandoned mansion".
-        2. The duration given is the truth. A four second file cannot contain
-           a long build-up, and a ten minute one is not a quick hit.
+        {$opening}
         3. Choose the category from this list ONLY, by its slug: {$slugs}
            If none genuinely fits, return an empty string.
         4. Tags are for search. Give the words a video editor would type,
@@ -198,23 +452,7 @@ class SoundSuggester
 
         THE DESCRIPTION, which is the paragraph on the page people read:
 
-        6. WRITE EXACTLY THREE SENTENCES. Each one has a different job, and a
-           sentence that does another sentence's job is a wasted sentence:
-
-             FIRST  — WHAT the sound is and how it sounds. Its character:
-                      sharp, dull, warm, tense, hollow, bright.
-             SECOND — WHERE it gets used. The kind of scene, project or
-                      moment an editor would reach for it in.
-             THIRD  — ONE PRACTICAL FACT about the recording itself, taken
-                      from what you were given: whether it loops cleanly,
-                      whether it is a short hit or a long bed, whether it
-                      sits close or far, whether it is clean or has room on
-                      it. Not a repetition of the first sentence in other
-                      words.
-
-           Three sentences doing three jobs land between {$min} and {$max}
-           characters on their own. Do not count characters — count
-           sentences, and check there are three before you answer.
+        6. {$shape}
 
         7. A WORKED EXAMPLE. Given "Wooden Door Close Interior.wav", 2
            seconds, not loopable:
@@ -235,12 +473,7 @@ class SoundSuggester
            third sentence is a spec sheet. The good one could only have been
            written about this file.
 
-        7b. Everything in the third sentence must come from the facts you
-           were given or from what the filename plainly implies. "Close-
-           miked and dry" is fair for a clean interior recording; "recorded
-           in a 19th century farmhouse" is not. When you have nothing
-           practical to say, say something true about its shape — a single
-           hit, a slow swell, an even bed — rather than inventing.
+        7b. {$sourcing}
         8. Write like a person, not a catalogue. You may name the character
            the sound HAS — tense, warm, gentle, urgent, playful, cold — when
            the filename already implies it. "Elegant logo" is elegant; say so.
@@ -434,11 +667,11 @@ class SoundSuggester
          * here: the prompt and the filter have to agree, and they only stay
          * agreed if there is one place to change.
          */
-        if (mb_strlen($clean) < self::DESCRIPTION_FLOOR) {
+        if (mb_strlen($clean) < $this->descriptionFloor()) {
             return null;
         }
 
-        if (mb_strlen($clean) <= self::DESCRIPTION_MAX) {
+        if (mb_strlen($clean) <= $this->descriptionMax()) {
             return $clean;
         }
 
@@ -454,7 +687,7 @@ class SoundSuggester
          * decision, it looks like a bug, and it is the first thing anybody
          * sees in a Google result.
          */
-        $window = mb_substr($clean, 0, self::DESCRIPTION_MAX);
+        $window = mb_substr($clean, 0, $this->descriptionMax());
 
         // Written out rather than max(): mb_strrpos returns false when a
         // needle is absent, and max(false, 0) is a coin toss in PHP. A
@@ -497,10 +730,10 @@ class SoundSuggester
          * less elegant than ending on a full stop, and a description rather
          * than a fragment.
          */
-        if ($lastStop + 1 >= self::DESCRIPTION_FLOOR) {
+        if ($lastStop + 1 >= $this->descriptionFloor()) {
             return rtrim(mb_substr($window, 0, $lastStop + 1));
         }
 
-        return rtrim(Str::limit($clean, self::DESCRIPTION_MAX, '', preserveWords: true), ' ,;:-–—');
+        return rtrim(Str::limit($clean, $this->descriptionMax(), '', preserveWords: true), ' ,;:-–—');
     }
 }

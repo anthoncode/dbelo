@@ -651,5 +651,7 @@
     {{-- Chat widgets and anything that draws on the page: after everything
          else, so it loads once the page is already readable. --}}
     {!! \App\Support\CustomCode::bodyEnd() !!}
+
+    @include('partials.google-one-tap')
 </body>
 </html>

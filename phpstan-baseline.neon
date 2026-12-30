@@ -180,11 +180,6 @@ parameters:
 			count: 1
 			path: app/Http/Controllers/GoogleAuthController.php
 
-		-
-			message: '#^Method App\\Http\\Controllers\\GoogleAuthController\:\:resolve\(\) has parameter \$google with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: app/Http/Controllers/GoogleAuthController.php
 
 		-
 			message: '#^Access to an undefined property App\\Models\\User\|Illuminate\\Database\\Eloquent\\Collection\<\(int\|string\), App\\Models\\User\>\:\:\$name\.$#'
@@ -1668,17 +1663,7 @@ parameters:
 			count: 1
 			path: app/Services/AI/AiProvider.php
 
-		-
-			message: '#^Method App\\Services\\AI\\GeminiProvider\:\:complete\(\) has parameter \$schema with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: app/Services/AI/GeminiProvider.php
 
-		-
-			message: '#^Method App\\Services\\AI\\GeminiProvider\:\:complete\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: app/Services/AI/GeminiProvider.php
 
 		-
 			message: '#^Method App\\Services\\AI\\GeminiProvider\:\:toGeminiSchema\(\) has parameter \$schema with no value type specified in iterable type array\.$#'
@@ -1692,17 +1677,7 @@ parameters:
 			count: 1
 			path: app/Services/AI/GeminiProvider.php
 
-		-
-			message: '#^Method App\\Services\\AI\\OpenAiProvider\:\:complete\(\) has parameter \$schema with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: app/Services/AI/OpenAiProvider.php
 
-		-
-			message: '#^Method App\\Services\\AI\\OpenAiProvider\:\:complete\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: app/Services/AI/OpenAiProvider.php
 
 		-
 			message: '#^Method App\\Services\\AI\\PostPolish\:\:check\(\) has parameter \$proposal with no type specified\.$#'
