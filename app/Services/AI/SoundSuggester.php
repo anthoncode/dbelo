@@ -127,7 +127,35 @@ class SoundSuggester
 
     private const HEARD_MAX = 700;
 
-    private const HEARD_FLOOR = 380;
+    /**
+     * ── WHY THIS IS NOT A TENTH UNDER HEARD_MIN ──────────────────────────
+     *
+     * It was 380, a tenth under the 420 the prompt asks for, copied from
+     * how DESCRIPTION_FLOOR sits under DESCRIPTION_MIN. That pairing is
+     * right for the unheard prompt and wrong here, and the first sound put
+     * through it said so:
+     *
+     *     dropped: 288 characters, floor is 380 (it heard the recording)
+     *
+     * Two hundred and eighty-eight characters of a model describing audio it
+     * actually listened to, thrown away for missing a target by a third.
+     *
+     * The mistake was treating the floor as a way to enforce the ask. It is
+     * not. MIN and MAX are what the prompt requests; the FLOOR is the line
+     * below which an answer is not a paragraph at all — a stub, a refusal, a
+     * sentence fragment. Those two questions have different answers, and
+     * tying the second to the first turns "shorter than I hoped" into
+     * "nothing at all", which is strictly worse for the page.
+     *
+     * So it sits a little above the unheard floor — a model that heard the
+     * sound has more to say and a very short answer from it is more
+     * suspicious — and nowhere near HEARD_MIN.
+     *
+     * The ask stays at 420–700. If the model keeps landing under it, that is
+     * a prompt or a model to change, and both are visible now: the command
+     * prints the length every time it drops one.
+     */
+    private const HEARD_FLOOR = 240;
 
     /**
      * The largest preview worth posting inline.
