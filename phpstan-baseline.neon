@@ -78,11 +78,6 @@ parameters:
 			count: 1
 			path: app/Console/Commands/SuggestMetadataCommand.php
 
-		-
-			message: '#^Offset ''search_terms'' on array\{tags\: array\<int, string\>, search_terms\: array\<int, string\>, category\: string\|null, meta_description\: string\|null, provider\: string, model\: string\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 2
-			path: app/Console/Commands/SuggestMetadataCommand.php
 
 		-
 			message: '#^Method App\\Console\\Commands\\SyncPayPalPlansCommand\:\:requestId\(\) has parameter \$payload with no value type specified in iterable type array\.$#'
@@ -265,11 +260,6 @@ parameters:
 			count: 1
 			path: app/Jobs/SendCampaignEmail.php
 
-		-
-			message: '#^Offset ''search_terms'' on array\{tags\: array\<int, string\>, search_terms\: array\<int, string\>, category\: string\|null, meta_description\: string\|null, provider\: string, model\: string\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Jobs/SuggestSoundMetadata.php
 
 		-
 			message: '#^Property App\\Jobs\\SuggestSoundMetadata\:\:\$backoff type has no value type specified in iterable type array\.$#'

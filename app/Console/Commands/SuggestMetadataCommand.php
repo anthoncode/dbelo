@@ -145,12 +145,30 @@ class SuggestMetadataCommand extends Command
             'ai_suggestions' => $answer,
             'ai_suggested_at' => now(),
             'ai_provider' => $answer['provider'],
-            'search_terms' => $answer['search_terms'] ?? [],
+            'search_terms' => $answer['search_terms'],
         ])->save();
 
         $this->line("  <fg=green>ok</>       {$sound->id}  {$sound->title}");
         $this->line('            '.implode(', ', array_slice($answer['tags'], 0, 8)));
-        $this->line('         es '.implode(', ', array_slice($answer['search_terms'] ?? [], 0, 8)));
+        $this->line('         es '.implode(', ', array_slice($answer['search_terms'], 0, 8)));
         $this->line('            '.($answer['meta_description'] ?: '—'));
+
+        /*
+         * The em dash, explained.
+         *
+         * A description can be missing for two opposite reasons: the model
+         * wrote nothing, or it wrote something that did not clear the floor
+         * and was dropped on the way in. Printed the same way, those read as
+         * one problem — and the one of them that is only a number needing
+         * adjustment is the one that looks like a broken integration.
+         */
+        if (blank($answer['meta_description']) && $answer['description_length']) {
+            $this->line(sprintf(
+                '            <fg=yellow>dropped: %d characters, floor is %d%s</>',
+                $answer['description_length'],
+                $answer['description_floor'],
+                $answer['heard'] ? ' (it heard the recording)' : ' (filename only)'
+            ));
+        }
     }
 }

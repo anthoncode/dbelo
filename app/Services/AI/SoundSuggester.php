@@ -184,7 +184,7 @@ class SoundSuggester
     }
 
     /**
-     * @return array{tags: array<int,string>, search_terms: array<int,string>, category: ?string, meta_description: ?string, provider: string, model: string}
+     * @return array{tags: array<int,string>, search_terms: array<int,string>, category: ?string, meta_description: ?string, provider: string, model: string, heard: bool, description_length: ?int, description_floor: int}
      *
      * @throws AiException
      */
@@ -202,15 +202,37 @@ class SoundSuggester
             $audio,
         );
 
+        $raw = trim((string) ($answer['meta_description'] ?? ''));
+        $clean = $this->cleanDescription($answer['meta_description'] ?? null);
+
         return [
             'tags' => $this->cleanTags($answer['tags'] ?? []),
             // Cleaned by the same rules but kept apart: these are never
             // rendered, so they are allowed to be more numerous and uglier.
             'search_terms' => $this->cleanTags($answer['search_terms_es'] ?? [], 20),
             'category' => $this->cleanCategory($answer['category'] ?? null, $categories),
-            'meta_description' => $this->cleanDescription($answer['meta_description'] ?? null),
+            'meta_description' => $clean,
             'provider' => $this->provider()->name(),
             'model' => $this->provider()->model(),
+
+            /*
+             * ── WHY A REJECTION IS REPORTED AND NOT JUST PERFORMED ───────
+             *
+             * cleanDescription() returns null for a description that came
+             * back under the floor, and null is indistinguishable from "the
+             * model wrote nothing at all". Those are opposite problems — one
+             * is a number to tune, the other is a broken answer — and for
+             * the length of one afternoon they looked identical, because the
+             * only thing anybody could see was an em dash where a paragraph
+             * should be.
+             *
+             * So the length it actually wrote, and the length it had to
+             * beat, travel with the answer. A limit nobody can see the near
+             * misses of is a limit nobody can set.
+             */
+            'heard' => $this->heard,
+            'description_length' => $raw === '' ? null : mb_strlen($raw),
+            'description_floor' => $this->descriptionFloor(),
         ];
     }
 

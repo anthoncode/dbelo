@@ -134,7 +134,7 @@ class SuggestSoundMetadata implements ShouldQueue
              * good enough, and keeping both would quietly accumulate every
              * version of every mistake.
              */
-            'search_terms' => $suggestions['search_terms'] ?? [],
+            'search_terms' => $suggestions['search_terms'],
         ])->save();
 
         /*
