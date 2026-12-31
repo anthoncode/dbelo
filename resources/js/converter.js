@@ -982,11 +982,46 @@ const boot = () => {
     }
 
     document.querySelectorAll('[x-data^="converter("]').forEach((el) => {
-        if (el._x_dataStack?.length) return
+        if (bound(el)) return
 
         window.Alpine.initTree(el)
     })
 }
+
+/**
+ * Is THIS component bound to this element — not merely something?
+ *
+ * ── THE GUARD THAT DISABLED ITS OWN FIX ──────────────────────────────────
+ *
+ * This read `el._x_dataStack?.length`, which is Alpine's marker for "walked
+ * and bound", and on a wire:navigate arrival that marker is set EVEN WHEN
+ * THE BINDING FAILED. Captured from the live page:
+ *
+ *     Alpine Expression Error: converter is not defined
+ *       at Object.$e [as initTree] (livewire.min.js)
+ *     {_x_dataStack: Array(1), ...}
+ *
+ * Alpine reaches x-data="converter(...)", the module has not finished
+ * loading, the expression throws — and the element still ends up with a
+ * one-entry stack. So the repair below ran, found a stack, concluded the
+ * work was already done, and returned. Everything was in place: the module
+ * loaded, register() ran, boot() was called. It just walked past the one
+ * element it existed for, on every navigation, for ever.
+ *
+ * What actually settles it is whether OUR data is on the stack. cfg and
+ * engine are this component's own and are set the moment it binds, so their
+ * presence means bound and their absence means the wreckage of a failed
+ * attempt — which is exactly the case that needs initTree, not the case
+ * that must be protected from it.
+ *
+ * Why the old guard existed stays true: binding a working component twice
+ * would run init() twice, and a second ffmpeg instance is not a cosmetic
+ * problem. This still prevents that — a bound component has cfg and engine
+ * and is skipped. It only stops protecting the broken ones.
+ */
+const bound = (el) => (el._x_dataStack ?? []).some(
+    (scope) => scope && typeof scope === 'object' && 'cfg' in scope && 'engine' in scope
+)
 
 if (window.Alpine) {
     boot()
