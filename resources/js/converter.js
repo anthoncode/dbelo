@@ -984,7 +984,41 @@ const boot = () => {
     document.querySelectorAll('[x-data^="converter("]').forEach((el) => {
         if (bound(el)) return
 
-        window.Alpine.initTree(el)
+        /*
+         * ── WHY THE ELEMENT IS REPLACED AND NOT RE-INITIALISED ───────────
+         *
+         * initTree() alone does nothing here, and says nothing while doing
+         * it. Measured on the live page, on an element Alpine had already
+         * walked and failed to bind:
+         *
+         *     window.Alpine.initTree(el)
+         *     → scopes: 1, keys: [0], 'cfg' in scope: false
+         *
+         * No error, no change. Alpine marks what it has walked (_x_marker,
+         * _x_dataStack) and will not walk it twice, so an element carrying
+         * the wreckage of a failed x-data is permanently past help. That is
+         * the whole bug: the module loaded, the component registered, the
+         * repair ran — on an element Alpine had already written off.
+         *
+         * A clone carries none of those marks. They are properties on the
+         * node, and cloneNode does not copy properties. So the repair is to
+         * put a pristine copy in its place and walk that:
+         *
+         *     el.replaceWith(el.cloneNode(true)); initTree(clone)
+         *     → scopes: 1, keys: [50], 'cfg' in scope: true
+         *     → "Drop your audio here" back on the page
+         *
+         * Nothing is lost by replacing it. bound() has already established
+         * that this element has no working component, which means nobody has
+         * dropped a file on it, typed in it or opened a panel — there is no
+         * state on it to throw away. A bound one is returned above and never
+         * reaches this line.
+         */
+        const fresh = el.cloneNode(true)
+
+        el.replaceWith(fresh)
+
+        window.Alpine.initTree(fresh)
     })
 }
 
